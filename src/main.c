@@ -180,23 +180,26 @@ static int on_ui_progress(const otg_progress_t *p, void *arg) {
     int pct = p->total_bytes ? (int)((p->done_bytes * 1000ULL) / p->total_bytes) : 0;
     double elapsed_s = now > 0 ? (double)now / 1000.0 : 0.001;
     double mbps = ((double)p->done_bytes / (1024.0 * 1024.0)) / elapsed_s;
-    char done_s[32], tot_s[32], detail[160], count_s[64];
+    char done_s[32], tot_s[32], detail[96], speed_s[48], count_s[64];
     otg_fmt_bytes(p->done_bytes, done_s, sizeof done_s);
     otg_fmt_bytes(p->total_bytes, tot_s, sizeof tot_s);
     snprintf(count_s, sizeof count_s, "File %d of %d", p->file_idx, p->file_count);
-    snprintf(detail, sizeof detail, "%s / %s  ·  %.1f MB/s", done_s, tot_s, mbps);
+    snprintf(detail, sizeof detail, "%s / %s", done_s, tot_s);
+    snprintf(speed_s, sizeof speed_s, "%.1f MB/s", mbps);
 
-    tg_ui_item items[2] = {
+    tg_ui_item items[3] = {
         { .label = p->current_name ? p->current_name : "Copying…",
-          .value = count_s, .detail = detail,
+          .detail = detail,
           .kind = TG_ITEM_SLIDER, .pos = pct, .min = 0, .max = 1000,
           .icon = TG_ICON_DEVICES, .dot = TG_UI_DOT_BLUE },
+        { .label = "Transfer speed", .value = speed_s,
+          .kind = TG_ITEM_LIVE, .icon = TG_ICON_SIGNAL, .dot = TG_UI_DOT_BLUE },
         { .label = "Press BACK to cancel safely", .kind = TG_ITEM_NOTE }
     };
     tg_ui_screen sc = {
         .tabs = pc->tabs, .ntabs = pc->ntabs, .tab = 0, .focus = 1, .dim_rail = 1,
         .head = { .title = "Backing up…", .status = count_s },
-        .items = items, .n = 2, .sel = -1, .hint = "BACK  cancel"
+        .items = items, .n = 3, .sel = -1, .hint = "BACK  cancel"
     };
     tg_ui_pane(pc->ui, &sc);
     tg_ui_present(pc->ui);
@@ -242,7 +245,10 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
 
     otg_file_t *files = calloc(TG_FIELD_BACKUP_MAX_FILES, sizeof *files);
     int *verified = calloc(TG_FIELD_BACKUP_MAX_FILES, sizeof *verified);
-    if (!files || !verified) { free(files); free(verified); tg_ui_close(ui); return 1; }
+    char (*file_detail)[64] = calloc(TG_FIELD_BACKUP_MAX_FILES, sizeof *file_detail);
+    if (!files || !verified || !file_detail) {
+        free(files); free(verified); free(file_detail); tg_ui_close(ui); return 1;
+    }
 
     otg_manifest_t manifest;
     otg_manifest_init(&manifest);
@@ -428,19 +434,20 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 items[nitems++] = (tg_ui_item){
                     .label = (sel_count == nfiles) ? "Deselect all" : "Select all",
                     .detail = all_detail,
+                    .value = (sel_count == nfiles) ? "1" : "0",
                     .kind = TG_ITEM_TOGGLE,
-                    .pos = (sel_count == nfiles) ? 1 : 0
                 };
                 items[nitems++] = (tg_ui_item){ .label = "Preview highlighted file", .detail = "Press RIGHT on a file below", .kind = TG_ITEM_NOTE };
                 for (int i = 0; i < nfiles; i++) {
-                    char sz[32];
+                    char sz[24];
                     otg_fmt_bytes(files[i].size, sz, sizeof sz);
+                    snprintf(file_detail[i], sizeof file_detail[i], "%s · %s",
+                             sz, files[i].backed_up ? "Backed up" : "New");
                     items[nitems++] = (tg_ui_item){
                         .label = files[i].name,
-                        .detail = files[i].backed_up ? "Backed up" : "New",
-                        .value = sz,
+                        .detail = file_detail[i],
+                        .value = files[i].selected ? "1" : "0",
                         .kind = TG_ITEM_TOGGLE,
-                        .pos = files[i].selected ? 1 : 0
                     };
                 }
             }
@@ -605,6 +612,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
     otg_manifest_free(&manifest);
     free(files);
     free(verified);
+    free(file_detail);
     tg_ui_close(ui);
     return 0;
 }
