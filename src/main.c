@@ -201,7 +201,7 @@ static int on_ui_progress(const otg_progress_t *p, void *arg) {
 static void show_preview(tg_ui *ui, const otg_file_t *f, int naming_mode) {
     otg_media_info_t info;
     otg_mp4_probe(f->abs_path, &info);
-    char size_s[32], dur_s[32], dest_name[256], date_s[32], text[1024];
+    char size_s[32], dur_s[32], dest_name[320], date_s[32], text[1024];
     otg_fmt_bytes(f->size, size_s, sizeof size_s);
     otg_fmt_duration(info.duration_s, dur_s, sizeof dur_s);
     otg_dest_filename(f, naming_mode, dest_name, sizeof dest_name);

@@ -13,7 +13,7 @@ typedef struct {
     int failed;
     int cancelled;
     uint64_t bytes_copied;
-    char error[192];
+    char error[320];
 } otg_copy_result_t;
 
 typedef struct {

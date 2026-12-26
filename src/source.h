@@ -9,7 +9,7 @@
 typedef struct {
     char rel_path[320];  /* relative to source DCIM (or source root) */
     char abs_path[768];
-    char name[192];
+    char name[256];
     uint64_t size;
     time_t mtime;
     int selected;

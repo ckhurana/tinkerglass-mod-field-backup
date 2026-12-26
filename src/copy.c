@@ -39,7 +39,7 @@ static int copy_one(const otg_file_t *f, const char *dest_path, int verify_sha25
                     uint64_t *done_bytes, uint64_t total_bytes, int idx, int count,
                     otg_progress_cb cb, void *ctx, int *cancelled, char *err, size_t err_n) {
     otg_disk_t dk;
-    char parent[768];
+    char parent[1100];
     snprintf(parent, sizeof parent, "%s", dest_path);
     char *sl = strrchr(parent, '/');
     if (sl) *sl = '\0';
@@ -49,7 +49,7 @@ static int copy_one(const otg_file_t *f, const char *dest_path, int verify_sha25
         return -1;
     }
 
-    char part_path[800];
+    char part_path[1120];
     if (snprintf(part_path, sizeof part_path, "%s.partial", dest_path) >= (int)sizeof part_path) {
         snprintf(err, err_n, "Destination path too long");
         return -1;
@@ -57,12 +57,12 @@ static int copy_one(const otg_file_t *f, const char *dest_path, int verify_sha25
 
     int in_fd = open(f->abs_path, O_RDONLY);
     if (in_fd < 0) {
-        snprintf(err, err_n, "Cannot read %s: %s", f->name, strerror(errno));
+        snprintf(err, err_n, "Cannot read %.180s: %.64s", f->name, strerror(errno));
         return -1;
     }
     int out_fd = open(part_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (out_fd < 0) {
-        snprintf(err, err_n, "Cannot write %s: %s", f->name, strerror(errno));
+        snprintf(err, err_n, "Cannot write %.180s: %.64s", f->name, strerror(errno));
         close(in_fd);
         return -1;
     }
@@ -85,7 +85,7 @@ static int copy_one(const otg_file_t *f, const char *dest_path, int verify_sha25
         ssize_t r = read(in_fd, buf, TG_FIELD_BACKUP_CHUNK_BYTES);
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0) {
-            snprintf(err, err_n, "Read failed on %s", f->name);
+            snprintf(err, err_n, "Read failed on %.180s", f->name);
             ok = 0;
             break;
         }
@@ -133,7 +133,7 @@ static int copy_one(const otg_file_t *f, const char *dest_path, int verify_sha25
     }
 
     if (ok && written != f->size) {
-        snprintf(err, err_n, "Size mismatch on %s", f->name);
+        snprintf(err, err_n, "Size mismatch on %.180s", f->name);
         ok = 0;
     }
 
@@ -143,7 +143,7 @@ static int copy_one(const otg_file_t *f, const char *dest_path, int verify_sha25
         otg_sha256_final(&src_sha, sd);
         otg_sha256_hex(sd, src_hex);
         if (otg_sha256_file(part_path, dst_hex) < 0 || strcmp(src_hex, dst_hex) != 0) {
-            snprintf(err, err_n, "SHA-256 mismatch on %s", f->name);
+            snprintf(err, err_n, "SHA-256 mismatch on %.180s", f->name);
             ok = 0;
         }
     }
@@ -190,7 +190,7 @@ int otg_copy_batch(otg_file_t *files, int n, int *verified_flags,
         if (!files[i].selected) continue;
         idx++;
 
-        char dest_name[256], dest_path[768];
+        char dest_name[320], dest_path[1100];
         otg_dest_filename(&files[i], naming_mode, dest_name, sizeof dest_name);
         if (snprintf(dest_path, sizeof dest_path, "%s/%s", dest_dir, dest_name) >= (int)sizeof dest_path) {
             res->failed++;
