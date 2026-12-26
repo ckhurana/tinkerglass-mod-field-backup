@@ -242,15 +242,17 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
 
     otg_manifest_t manifest;
     otg_manifest_init(&manifest);
-    char mpath[600], dest_dir[768], src_dir[640], mnt_dir[600], mounted_dev[64];
+    char mpath[832], dest_dir[768], src_dir[640], mnt_dir[600], mounted_dev[64], mounted_fs[16], ejected_dev[64];
     ensure_dir(data_dir);
-    snprintf(mpath, sizeof mpath, "%s/%s", data_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
+    build_dest_dir(opt_sdcard, cfg->dest_folder, dest_dir, sizeof dest_dir);
+    snprintf(mpath, sizeof mpath, "%s/%s", dest_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
     snprintf(mnt_dir, sizeof mnt_dir, "%.512s/usb_mnt", (run_dir && *run_dir) ? run_dir : data_dir);
     mounted_dev[0] = '\0';
+    mounted_fs[0] = '\0';
+    ejected_dev[0] = '\0';
     (void)otg_manifest_load(&manifest, mpath);
-    build_dest_dir(opt_sdcard, cfg->dest_folder, dest_dir, sizeof dest_dir);
 
-    int have_src = 0, nfiles = 0, did_mount = 0;
+    int have_src = 0, nfiles = 0, did_mount = 0, mounted_rw = 0, ejected = 0;
     int tab = 0, focus = 0, sel = 0;
     char note[128] = "";
     int note_failed = 0;
@@ -271,6 +273,14 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 have_src = (stat(opt_src, &st) == 0 && S_ISDIR(st.st_mode));
                 if (have_src) snprintf(src_dir, sizeof src_dir, "%s", opt_src);
             } else {
+                /* Clear manual eject flag once the device is physically unplugged. */
+                if (ejected && ejected_dev[0]) {
+                    struct stat st;
+                    if (stat(ejected_dev, &st) != 0) {
+                        ejected = 0;
+                        ejected_dev[0] = '\0';
+                    }
+                }
                 /* If our self-mounted device was unplugged, detach the stale mount. */
                 if (did_mount) {
                     struct stat st;
@@ -278,12 +288,14 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                         otg_source_unmount(mnt_dir);
                         did_mount = 0;
                         mounted_dev[0] = '\0';
+                        mounted_fs[0] = '\0';
+                        mounted_rw = 0;
                     } else {
                         have_src = 1;
                         snprintf(src_dir, sizeof src_dir, "%s", mnt_dir);
                     }
                 }
-                if (!did_mount) {
+                if (!did_mount && !ejected) {
                     have_src = otg_source_detect(TG_FIELD_BACKUP_MEDIA_ROOT,
                                                  TG_FIELD_BACKUP_SDCARD_DIR,
                                                  TG_FIELD_BACKUP_INTERNAL_DIR,
@@ -291,7 +303,9 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                     if (!have_src) {
                         have_src = otg_source_mount_block(mnt_dir, cfg->confirm_delete,
                                                           src_dir, sizeof src_dir,
-                                                          mounted_dev, sizeof mounted_dev);
+                                                          mounted_dev, sizeof mounted_dev,
+                                                          mounted_fs, sizeof mounted_fs,
+                                                          &mounted_rw);
                         did_mount = have_src;
                     }
                 }
@@ -315,37 +329,83 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
         otg_disk_stats(opt_sdcard, &sd_dk);
         otg_disk_stats(have_src ? src_dir : NULL, &src_dk);
 
-        char sd_val[64], src_val[64], new_s[64], sel_s[64];
+        char sd_val[32], sd_detail[64], src_val[32], src_detail[96], new_s[64], sel_s[64];
         if (sd_dk.available) {
-            char fr[32]; otg_fmt_bytes(sd_dk.free_bytes, fr, sizeof fr);
+            char fr[24], used_s[24], tot_s[24];
+            uint64_t used_b = sd_dk.total_bytes >= sd_dk.free_bytes ? sd_dk.total_bytes - sd_dk.free_bytes : 0;
+            otg_fmt_bytes(sd_dk.free_bytes, fr, sizeof fr);
+            otg_fmt_bytes(used_b, used_s, sizeof used_s);
+            otg_fmt_bytes(sd_dk.total_bytes, tot_s, sizeof tot_s);
             snprintf(sd_val, sizeof sd_val, "%s free", fr);
-        } else snprintf(sd_val, sizeof sd_val, "Missing");
+            snprintf(sd_detail, sizeof sd_detail, "%s / %s used", used_s, tot_s);
+        } else {
+            snprintf(sd_val, sizeof sd_val, "Missing");
+            sd_detail[0] = '\0';
+        }
 
         if (have_src && src_dk.available) {
-            char fr[32]; otg_fmt_bytes(src_dk.free_bytes, fr, sizeof fr);
-            snprintf(src_val, sizeof src_val, "%d files · %s free", nfiles, fr);
-        } else snprintf(src_val, sizeof src_val, "Not connected");
+            char fr[24], used_s[24], tot_s[24];
+            uint64_t used_b = src_dk.total_bytes >= src_dk.free_bytes ? src_dk.total_bytes - src_dk.free_bytes : 0;
+            otg_fmt_bytes(src_dk.free_bytes, fr, sizeof fr);
+            otg_fmt_bytes(used_b, used_s, sizeof used_s);
+            otg_fmt_bytes(src_dk.total_bytes, tot_s, sizeof tot_s);
+            snprintf(src_val, sizeof src_val, "%s free", fr);
+            snprintf(src_detail, sizeof src_detail, "%d file%s · %s / %s",
+                     nfiles, nfiles == 1 ? "" : "s", used_s, tot_s);
+        } else if (ejected) {
+            snprintf(src_val, sizeof src_val, "Ejected");
+            snprintf(src_detail, sizeof src_detail, "Safe to unplug USB");
+        } else {
+            snprintf(src_val, sizeof src_val, "Not connected");
+            src_detail[0] = '\0';
+        }
+
+        char usb_dev_s[128], usb_space_s[80], usb_files_s[64];
+        if (have_src && did_mount && mounted_dev[0]) {
+            snprintf(usb_dev_s, sizeof usb_dev_s, "%.63s (%.15s, %s)",
+                     mounted_dev, mounted_fs[0] ? mounted_fs : "usb", mounted_rw ? "rw" : "ro");
+        } else if (have_src) {
+            snprintf(usb_dev_s, sizeof usb_dev_s, "Auto-mounted");
+        } else {
+            snprintf(usb_dev_s, sizeof usb_dev_s, "—");
+        }
+        if (have_src && src_dk.available) {
+            char fr[24], tot_s[24];
+            otg_fmt_bytes(src_dk.free_bytes, fr, sizeof fr);
+            otg_fmt_bytes(src_dk.total_bytes, tot_s, sizeof tot_s);
+            snprintf(usb_space_s, sizeof usb_space_s, "%s free / %s", fr, tot_s);
+            snprintf(usb_files_s, sizeof usb_files_s, "%d file%s (%d new)",
+                     nfiles, nfiles == 1 ? "" : "s", new_count);
+        } else {
+            snprintf(usb_space_s, sizeof usb_space_s, "—");
+            snprintf(usb_files_s, sizeof usb_files_s, "—");
+        }
 
         { char b[32]; otg_fmt_bytes(new_bytes, b, sizeof b); snprintf(new_s, sizeof new_s, "%d new (%s)", new_count, b); }
         { char b[32]; otg_fmt_bytes(sel_bytes, b, sizeof b); snprintf(sel_s, sizeof sel_s, "%d selected (%s)", sel_count, b); }
 
-        tg_ui_item items[TG_FIELD_BACKUP_MAX_FILES + 6];
+        tg_ui_item items[TG_FIELD_BACKUP_MAX_FILES + 12];
         int nitems = 0;
         if (tab == 0) {
             items[nitems++] = (tg_ui_item){
-                .label = "Drone USB", .value = src_val, .kind = TG_ITEM_METER,
+                .label = "Drone USB", .value = src_val,
+                .detail = src_detail[0] ? src_detail : NULL,
+                .kind = TG_ITEM_METER,
                 .pos = src_dk.available && src_dk.total_bytes ? (int)(((src_dk.total_bytes - src_dk.free_bytes) * 1000ULL) / src_dk.total_bytes) : 0,
                 .min = 0, .max = src_dk.available ? 1000 : 0,
                 .icon = TG_ICON_DEVICES, .dot = have_src ? TG_UI_DOT_GREEN : TG_UI_DOT_AMBER
             };
             items[nitems++] = (tg_ui_item){
-                .label = "Goggles SD", .value = sd_val, .kind = TG_ITEM_METER,
+                .label = "Goggles SD", .value = sd_val,
+                .detail = sd_detail[0] ? sd_detail : NULL,
+                .kind = TG_ITEM_METER,
                 .pos = sd_dk.available && sd_dk.total_bytes ? (int)(((sd_dk.total_bytes - sd_dk.free_bytes) * 1000ULL) / sd_dk.total_bytes) : 0,
                 .min = 0, .max = sd_dk.available ? 1000 : 0,
                 .icon = TG_ICON_DEVICES, .dot = sd_dk.available ? TG_UI_DOT_GREEN : TG_UI_DOT_RED
             };
             items[nitems++] = (tg_ui_item){ .label = "New since last backup", .detail = new_s, .kind = TG_ITEM_ACTION };
             items[nitems++] = (tg_ui_item){ .label = "Backup all files", .detail = have_src ? "Copies all media under DCIM/" : "Connect drone first", .kind = TG_ITEM_ACTION };
+            items[nitems++] = (tg_ui_item){ .label = "Eject USB", .detail = did_mount ? "Unmount safely before unplugging" : (ejected ? "Already ejected — safe to unplug" : "No USB drive mounted"), .kind = TG_ITEM_ACTION };
             items[nitems++] = (tg_ui_item){ .label = "Rescan USB-C", .kind = TG_ITEM_ACTION };
         } else if (tab == 1) {
             if (!have_src || nfiles == 0) {
@@ -366,6 +426,14 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 }
             }
         } else {
+            items[nitems++] = (tg_ui_item){
+                .label = "USB state",
+                .value = have_src ? "Mounted" : (ejected ? "Ejected" : "Not connected"),
+                .kind = TG_ITEM_ROW
+            };
+            items[nitems++] = (tg_ui_item){ .label = "USB device", .value = usb_dev_s, .kind = TG_ITEM_ROW };
+            items[nitems++] = (tg_ui_item){ .label = "USB capacity", .value = usb_space_s, .kind = TG_ITEM_ROW };
+            items[nitems++] = (tg_ui_item){ .label = "Media files", .value = usb_files_s, .kind = TG_ITEM_ROW };
             items[nitems++] = (tg_ui_item){ .label = "Destination", .value = cfg->dest_folder, .kind = TG_ITEM_ROW };
             items[nitems++] = (tg_ui_item){
                 .label = "File naming",
@@ -375,7 +443,9 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             };
             items[nitems++] = (tg_ui_item){ .label = "Verify copy", .value = cfg->verify_sha256 ? "SHA-256" : "Size", .kind = TG_ITEM_ROW };
             items[nitems++] = (tg_ui_item){ .label = "Offer delete", .value = cfg->confirm_delete ? "On" : "Off", .kind = TG_ITEM_ROW };
+            items[nitems++] = (tg_ui_item){ .label = "Eject USB", .detail = did_mount ? "Unmount safely before unplugging" : "No USB drive mounted", .kind = TG_ITEM_ACTION };
             items[nitems++] = (tg_ui_item){ .label = "Rescan USB-C", .kind = TG_ITEM_ACTION };
+            items[nitems++] = (tg_ui_item){ .label = "Reset backup history", .detail = "Clears backed_up.idx on goggles SD", .kind = TG_ITEM_ACTION };
         }
 
         if (sel >= nitems) sel = nitems > 0 ? nitems - 1 : 0;
@@ -419,10 +489,44 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
         }
 
         if (k == TG_UI_OK) {
-            if ((tab == 0 && sel == 4) || (tab == 2 && sel == 4)) {
+            if ((tab == 0 && sel == 4) || (tab == 2 && sel == 8)) {
+                if (did_mount) {
+                    snprintf(ejected_dev, sizeof ejected_dev, "%s", mounted_dev);
+                    otg_source_unmount(mnt_dir);
+                    did_mount = 0;
+                    mounted_dev[0] = '\0';
+                    mounted_fs[0] = '\0';
+                    mounted_rw = 0;
+                    have_src = 0;
+                    nfiles = 0;
+                    ejected = 1;
+                    snprintf(note, sizeof note, "Safe to unplug USB");
+                    note_failed = 0;
+                } else {
+                    snprintf(note, sizeof note, ejected ? "Already ejected" : "No USB drive mounted");
+                    note_failed = 0;
+                }
+                continue;
+            }
+            if ((tab == 0 && sel == 5) || (tab == 2 && sel == 9)) {
+                ejected = 0;
+                ejected_dev[0] = '\0';
                 need_rescan = 1;
                 snprintf(note, sizeof note, "Rescanned");
                 note_failed = 0;
+                continue;
+            }
+            if (tab == 2 && sel == 10) {
+                if (tg_ui_dialog(ui, "Reset backup history?",
+                                 "This clears backed_up.idx on the goggles SD card so all drone files will be treated as new.",
+                                 "Reset", "Cancel", 1) == 1) {
+                    otg_manifest_free(&manifest);
+                    otg_manifest_init(&manifest);
+                    (void)unlink(mpath);
+                    need_rescan = 1;
+                    snprintf(note, sizeof note, "Backup history cleared");
+                    note_failed = 0;
+                }
                 continue;
             }
             if (tab == 1 && sel >= 2 && sel - 2 < nfiles) {

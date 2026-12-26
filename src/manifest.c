@@ -62,7 +62,7 @@ int otg_manifest_load(otg_manifest_t *m, const char *path) {
 }
 
 int otg_manifest_save(const otg_manifest_t *m, const char *path) {
-    char tmp[640];
+    char tmp[896];
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
     FILE *fp = fopen(tmp, "w");
     if (!fp) return -1;

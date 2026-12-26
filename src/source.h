@@ -41,7 +41,9 @@ int otg_source_detect(const char *media_root, const char *sdcard_dir, const char
  * Returns 1 on success, 0 if no mountable USB block device is present. */
 int otg_source_mount_block(const char *mount_dir, int read_write,
                            char *out_dir, size_t out_n,
-                           char *out_dev, size_t dev_n);
+                           char *out_dev, size_t dev_n,
+                           char *out_fs, size_t fs_n,
+                           int *out_rw);
 
 /* Detach-unmount a path previously mounted by otg_source_mount_block(). */
 void otg_source_unmount(const char *mount_dir);

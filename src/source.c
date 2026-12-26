@@ -83,23 +83,36 @@ static int cmp_str(const void *a, const void *b) {
     return strcmp((const char *)a, (const char *)b);
 }
 
-static int try_mount_dev(const char *dev, const char *mount_dir, int read_write) {
+static int try_mount_dev(const char *dev, const char *mount_dir, int read_write,
+                         const char **out_fstype, int *out_rw) {
     static const char *const fstypes[] = { "exfat", "vfat", "msdos" };
     unsigned long base_flags = MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC;
     for (size_t i = 0; i < sizeof fstypes / sizeof fstypes[0]; i++) {
         if (read_write) {
-            if (mount(dev, mount_dir, fstypes[i], base_flags, NULL) == 0) return 1;
+            if (mount(dev, mount_dir, fstypes[i], base_flags, NULL) == 0) {
+                if (out_fstype) *out_fstype = fstypes[i];
+                if (out_rw) *out_rw = 1;
+                return 1;
+            }
         }
-        if (mount(dev, mount_dir, fstypes[i], base_flags | MS_RDONLY, NULL) == 0) return 1;
+        if (mount(dev, mount_dir, fstypes[i], base_flags | MS_RDONLY, NULL) == 0) {
+            if (out_fstype) *out_fstype = fstypes[i];
+            if (out_rw) *out_rw = 0;
+            return 1;
+        }
     }
     return 0;
 }
 
 int otg_source_mount_block(const char *mount_dir, int read_write,
                            char *out_dir, size_t out_n,
-                           char *out_dev, size_t dev_n) {
+                           char *out_dev, size_t dev_n,
+                           char *out_fs, size_t fs_n,
+                           int *out_rw) {
     if (out_dir && out_n) out_dir[0] = '\0';
     if (out_dev && dev_n) out_dev[0] = '\0';
+    if (out_fs && fs_n) out_fs[0] = '\0';
+    if (out_rw) *out_rw = 0;
     if (!mount_dir || !*mount_dir) return 0;
 
     static const char *const block_dir = "/dev/block";
@@ -129,21 +142,27 @@ int otg_source_mount_block(const char *mount_dir, int read_write,
     (void)umount2(mount_dir, MNT_DETACH);
 
     /* Prefer partitions (e.g. sda1) over whole disks (e.g. sda). */
+    const char *fstype = NULL;
+    int rw = 0;
     for (int i = 0; i < n_part; i++) {
         char dev[64];
         snprintf(dev, sizeof dev, "%s/%.31s", block_dir, cands[i]);
-        if (try_mount_dev(dev, mount_dir, read_write)) {
+        if (try_mount_dev(dev, mount_dir, read_write, &fstype, &rw)) {
             if (out_dir && out_n) snprintf(out_dir, out_n, "%s", mount_dir);
             if (out_dev && dev_n) snprintf(out_dev, dev_n, "%s", dev);
+            if (out_fs && fs_n && fstype) snprintf(out_fs, fs_n, "%s", fstype);
+            if (out_rw) *out_rw = rw;
             return 1;
         }
     }
     for (int i = 0; i < n_disk; i++) {
         char dev[64];
         snprintf(dev, sizeof dev, "%s/%.31s", block_dir, disks[i]);
-        if (try_mount_dev(dev, mount_dir, read_write)) {
+        if (try_mount_dev(dev, mount_dir, read_write, &fstype, &rw)) {
             if (out_dir && out_n) snprintf(out_dir, out_n, "%s", mount_dir);
             if (out_dev && dev_n) snprintf(out_dev, dev_n, "%s", dev);
+            if (out_fs && fs_n && fstype) snprintf(out_fs, fs_n, "%s", fstype);
+            if (out_rw) *out_rw = rw;
             return 1;
         }
     }
@@ -152,15 +171,20 @@ int otg_source_mount_block(const char *mount_dir, int read_write,
 
 void otg_source_unmount(const char *mount_dir) {
     if (!mount_dir || !*mount_dir) return;
+    sync();
     (void)umount2(mount_dir, MNT_DETACH);
 }
 #else
 int otg_source_mount_block(const char *mount_dir, int read_write,
                            char *out_dir, size_t out_n,
-                           char *out_dev, size_t dev_n) {
+                           char *out_dev, size_t dev_n,
+                           char *out_fs, size_t fs_n,
+                           int *out_rw) {
     (void)mount_dir; (void)read_write;
     if (out_dir && out_n) out_dir[0] = '\0';
     if (out_dev && dev_n) out_dev[0] = '\0';
+    if (out_fs && fs_n) out_fs[0] = '\0';
+    if (out_rw) *out_rw = 0;
     return 0;
 }
 
