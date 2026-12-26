@@ -3,7 +3,7 @@
   "schema": 3,
   "id": "field_backup",
   "name": "Field Backup",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "summary": "Back up drone footage over USB-C OTG directly to the goggles' SD card.",
   "description": "Connect a DJI O4 Air Unit (including Lite) or any USB mass-storage drone directly to the goggles' USB-C port and copy footage to the goggles' microSD card without a phone or PC. Supports New since last backup, Backup all, and Selective backup with file preview details, optional naming schemes (keeps original filenames by default), optional SHA-256 verification, and an optional post-copy delete prompt.",
   "authors": [
@@ -27,6 +27,11 @@
     "writes backed-up footage to /mnt/media_rw/sdcard0/DCIM/<dest_folder>",
     "tracks backed-up file records in the mod's data folder",
     "deletes copied source files only when confirm_delete is enabled and the user explicitly confirms"
+  ],
+  "images": [
+    "screenshots/backup.jpeg",
+    "screenshots/copying.jpeg",
+    "screenshots/menu.jpeg"
   ],
   "build": {
     "bins": {

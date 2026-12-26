@@ -2,6 +2,14 @@
 
 A standalone [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod for DJI Goggles 3 (`zv902`, fw `01.00.1600`): back up footage directly from a drone connected over USB-C OTG (such as a DJI O4 Air Unit Lite) to the goggles' microSD card without a phone or PC.
 
+## Demo & Screenshots
+
+[Watch the hardware demo on YouTube](https://youtu.be/H4zhGz4qWtQ)
+
+| Backup view | Live transfer | Mod settings |
+| --- | --- | --- |
+| ![Field Backup main screen](screenshots/backup.jpeg) | ![Field Backup copying at 24.6 MB/s](screenshots/copying.jpeg) | ![Field Backup mod settings](screenshots/menu.jpeg) |
+
 ## Features
 
 - **Zero `dji_glasses` hooks:** Runs as a standalone `tg_ui` process (`use: ["ui"]`) with full joystick and RC Motion 3 pointer support (SDK `1.9.0`).

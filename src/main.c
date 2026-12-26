@@ -347,7 +347,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
         otg_disk_stats(opt_sdcard, &sd_dk);
         otg_disk_stats(have_src ? src_dir : NULL, &src_dk);
 
-        char sd_val[32], sd_detail[64], src_val[32], src_detail[96], new_s[64], sel_s[64];
+        char sd_val[32], sd_detail[80], src_val[32], src_detail[96], new_s[64], sel_s[64];
         if (sd_dk.available) {
             char fr[24], used_s[24], tot_s[24];
             uint64_t used_b = sd_dk.total_bytes >= sd_dk.free_bytes ? sd_dk.total_bytes - sd_dk.free_bytes : 0;
@@ -355,21 +355,19 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             otg_fmt_bytes(used_b, used_s, sizeof used_s);
             otg_fmt_bytes(sd_dk.total_bytes, tot_s, sizeof tot_s);
             snprintf(sd_val, sizeof sd_val, "%s free", fr);
-            snprintf(sd_detail, sizeof sd_detail, "%s / %s used", used_s, tot_s);
+            snprintf(sd_detail, sizeof sd_detail, "of %s · %s used", tot_s, used_s);
         } else {
             snprintf(sd_val, sizeof sd_val, "Missing");
             sd_detail[0] = '\0';
         }
 
         if (have_src && src_dk.available) {
-            char fr[24], used_s[24], tot_s[24];
-            uint64_t used_b = src_dk.total_bytes >= src_dk.free_bytes ? src_dk.total_bytes - src_dk.free_bytes : 0;
+            char fr[24], tot_s[24];
             otg_fmt_bytes(src_dk.free_bytes, fr, sizeof fr);
-            otg_fmt_bytes(used_b, used_s, sizeof used_s);
             otg_fmt_bytes(src_dk.total_bytes, tot_s, sizeof tot_s);
             snprintf(src_val, sizeof src_val, "%s free", fr);
-            snprintf(src_detail, sizeof src_detail, "%d file%s · %s / %s",
-                     nfiles, nfiles == 1 ? "" : "s", used_s, tot_s);
+            snprintf(src_detail, sizeof src_detail, "%d file%s · of %s",
+                     nfiles, nfiles == 1 ? "" : "s", tot_s);
         } else if (ejected) {
             snprintf(src_val, sizeof src_val, "Ejected");
             snprintf(src_detail, sizeof src_detail, "Safe to unplug USB");
@@ -406,15 +404,16 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
         int nitems = 0;
         if (tab == 0) {
             items[nitems++] = (tg_ui_item){
-                .label = "Drone USB", .value = src_val,
+                .label = "USB Storage", .value = src_val,
                 .detail = src_detail[0] ? src_detail : NULL,
                 .kind = TG_ITEM_METER,
                 .pos = src_dk.available && src_dk.total_bytes ? (int)(((src_dk.total_bytes - src_dk.free_bytes) * 1000ULL) / src_dk.total_bytes) : 0,
                 .min = 0, .max = src_dk.available ? 1000 : 0,
                 .icon = TG_ICON_DEVICES, .dot = have_src ? TG_UI_DOT_GREEN : TG_UI_DOT_AMBER
             };
+            items[nitems++] = (tg_ui_item){ .label = "DESTINATION", .kind = TG_ITEM_HEADER };
             items[nitems++] = (tg_ui_item){
-                .label = "Goggles SD", .value = sd_val,
+                .label = "Goggles SD Card", .value = sd_val,
                 .detail = sd_detail[0] ? sd_detail : NULL,
                 .kind = TG_ITEM_METER,
                 .pos = sd_dk.available && sd_dk.total_bytes ? (int)(((sd_dk.total_bytes - sd_dk.free_bytes) * 1000ULL) / sd_dk.total_bytes) : 0,
@@ -507,7 +506,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
         }
 
         if (k == TG_UI_OK) {
-            if ((tab == 0 && sel == 4) || (tab == 2 && sel == 8)) {
+            if ((tab == 0 && sel == 5) || (tab == 2 && sel == 8)) {
                 if (did_mount) {
                     snprintf(ejected_dev, sizeof ejected_dev, "%s", mounted_dev);
                     otg_source_unmount(mnt_dir);
@@ -527,7 +526,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 }
                 continue;
             }
-            if ((tab == 0 && sel == 5) || (tab == 2 && sel == 9)) {
+            if ((tab == 0 && sel == 6) || (tab == 2 && sel == 9)) {
                 ejected = 0;
                 ejected_dev[0] = '\0';
                 need_rescan = 1;
@@ -553,8 +552,8 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 continue;
             }
             int start_mode = -1; /* 0 = new, 1 = all, 2 = selected */
-            if (tab == 0 && sel == 2) start_mode = 0;
-            else if (tab == 0 && sel == 3) start_mode = 1;
+            if (tab == 0 && sel == 3) start_mode = 0;
+            else if (tab == 0 && sel == 4) start_mode = 1;
             else if (tab == 1 && sel == 0) start_mode = 2;
             if (start_mode < 0) continue;
 
