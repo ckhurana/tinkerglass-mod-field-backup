@@ -242,13 +242,15 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
 
     otg_manifest_t manifest;
     otg_manifest_init(&manifest);
-    char mpath[600], dest_dir[768], src_dir[512];
+    char mpath[600], dest_dir[768], src_dir[640], mnt_dir[600], mounted_dev[64];
     ensure_dir(data_dir);
     snprintf(mpath, sizeof mpath, "%s/%s", data_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
+    snprintf(mnt_dir, sizeof mnt_dir, "%.512s/usb_mnt", (run_dir && *run_dir) ? run_dir : data_dir);
+    mounted_dev[0] = '\0';
     (void)otg_manifest_load(&manifest, mpath);
     build_dest_dir(opt_sdcard, cfg->dest_folder, dest_dir, sizeof dest_dir);
 
-    int have_src = 0, nfiles = 0;
+    int have_src = 0, nfiles = 0, did_mount = 0;
     int tab = 0, focus = 0, sel = 0;
     char note[128] = "";
     int note_failed = 0;
@@ -269,10 +271,30 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 have_src = (stat(opt_src, &st) == 0 && S_ISDIR(st.st_mode));
                 if (have_src) snprintf(src_dir, sizeof src_dir, "%s", opt_src);
             } else {
-                have_src = otg_source_detect(TG_FIELD_BACKUP_MEDIA_ROOT,
-                                             TG_FIELD_BACKUP_SDCARD_DIR,
-                                             TG_FIELD_BACKUP_INTERNAL_DIR,
-                                             src_dir, sizeof src_dir);
+                /* If our self-mounted device was unplugged, detach the stale mount. */
+                if (did_mount) {
+                    struct stat st;
+                    if (!mounted_dev[0] || stat(mounted_dev, &st) != 0) {
+                        otg_source_unmount(mnt_dir);
+                        did_mount = 0;
+                        mounted_dev[0] = '\0';
+                    } else {
+                        have_src = 1;
+                        snprintf(src_dir, sizeof src_dir, "%s", mnt_dir);
+                    }
+                }
+                if (!did_mount) {
+                    have_src = otg_source_detect(TG_FIELD_BACKUP_MEDIA_ROOT,
+                                                 TG_FIELD_BACKUP_SDCARD_DIR,
+                                                 TG_FIELD_BACKUP_INTERNAL_DIR,
+                                                 src_dir, sizeof src_dir);
+                    if (!have_src) {
+                        have_src = otg_source_mount_block(mnt_dir, cfg->confirm_delete,
+                                                          src_dir, sizeof src_dir,
+                                                          mounted_dev, sizeof mounted_dev);
+                        did_mount = have_src;
+                    }
+                }
             }
             nfiles = have_src ? otg_source_scan(src_dir, cfg->include_srt, files, TG_FIELD_BACKUP_MAX_FILES) : 0;
             if (nfiles < 0) nfiles = 0;
@@ -453,6 +475,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
         }
     }
 
+    if (did_mount) otg_source_unmount(mnt_dir);
     otg_manifest_free(&manifest);
     free(files);
     free(verified);

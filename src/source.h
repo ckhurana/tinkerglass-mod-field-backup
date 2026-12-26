@@ -34,6 +34,18 @@ typedef struct {
 int otg_source_detect(const char *media_root, const char *sdcard_dir, const char *internal_dir,
                       char *out_dir, size_t out_n);
 
+/* On Linux/Android where vold does not auto-mount USB mass-storage disks (e.g. DJI Goggles 3
+ * with O4 Air Unit Lite enumerating as raw /dev/block/sda), mount the first removable
+ * /dev/block/sd* partition or whole-disk superfloppy at mount_dir.
+ * Uses MS_RDONLY when read_write is 0 (falls back to MS_RDONLY if rw fails).
+ * Returns 1 on success, 0 if no mountable USB block device is present. */
+int otg_source_mount_block(const char *mount_dir, int read_write,
+                           char *out_dir, size_t out_n,
+                           char *out_dev, size_t dev_n);
+
+/* Detach-unmount a path previously mounted by otg_source_mount_block(). */
+void otg_source_unmount(const char *mount_dir);
+
 /* Scan source_dir (preferring source_dir/DCIM if present) for video/media files.
  * Returns number of files found (capped at max_files), or -1 on error. */
 int otg_source_scan(const char *source_dir, int include_srt, otg_file_t *files, int max_files);

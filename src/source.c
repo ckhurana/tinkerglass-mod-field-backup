@@ -16,6 +16,9 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#ifdef __linux__
+#include <sys/mount.h>
+#endif
 #include <unistd.h>
 
 static int is_media_ext(const char *name, int include_srt) {
@@ -64,6 +67,107 @@ int otg_source_detect(const char *media_root, const char *sdcard_dir, const char
     closedir(d);
     return found;
 }
+
+#ifdef __linux__
+static int is_sd_block_name(const char *name, int want_part) {
+    if (name[0] != 's' || name[1] != 'd' || name[2] < 'a' || name[2] > 'z') return 0;
+    if (!want_part) return name[3] == '\0';
+    if (name[3] < '0' || name[3] > '9') return 0;
+    for (int i = 4; name[i]; i++) {
+        if (name[i] < '0' || name[i] > '9') return 0;
+    }
+    return 1;
+}
+
+static int cmp_str(const void *a, const void *b) {
+    return strcmp((const char *)a, (const char *)b);
+}
+
+static int try_mount_dev(const char *dev, const char *mount_dir, int read_write) {
+    static const char *const fstypes[] = { "exfat", "vfat", "msdos" };
+    unsigned long base_flags = MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC;
+    for (size_t i = 0; i < sizeof fstypes / sizeof fstypes[0]; i++) {
+        if (read_write) {
+            if (mount(dev, mount_dir, fstypes[i], base_flags, NULL) == 0) return 1;
+        }
+        if (mount(dev, mount_dir, fstypes[i], base_flags | MS_RDONLY, NULL) == 0) return 1;
+    }
+    return 0;
+}
+
+int otg_source_mount_block(const char *mount_dir, int read_write,
+                           char *out_dir, size_t out_n,
+                           char *out_dev, size_t dev_n) {
+    if (out_dir && out_n) out_dir[0] = '\0';
+    if (out_dev && dev_n) out_dev[0] = '\0';
+    if (!mount_dir || !*mount_dir) return 0;
+
+    static const char *const block_dir = "/dev/block";
+    DIR *d = opendir(block_dir);
+    if (!d) return 0;
+
+    char cands[32][32];
+    int n_part = 0, n_disk = 0;
+    char disks[16][32];
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strlen(e->d_name) >= sizeof cands[0]) continue;
+        if (is_sd_block_name(e->d_name, 1) && n_part < 32) {
+            snprintf(cands[n_part++], sizeof cands[0], "%.31s", e->d_name);
+        } else if (is_sd_block_name(e->d_name, 0) && n_disk < 16) {
+            snprintf(disks[n_disk++], sizeof disks[0], "%.31s", e->d_name);
+        }
+    }
+    closedir(d);
+
+    if (n_part == 0 && n_disk == 0) return 0;
+    if (n_part > 1) qsort(cands, (size_t)n_part, sizeof cands[0], cmp_str);
+    if (n_disk > 1) qsort(disks, (size_t)n_disk, sizeof disks[0], cmp_str);
+
+    /* Ensure mount point exists and clear any stale detached mount. */
+    (void)mkdir(mount_dir, 0755);
+    (void)umount2(mount_dir, MNT_DETACH);
+
+    /* Prefer partitions (e.g. sda1) over whole disks (e.g. sda). */
+    for (int i = 0; i < n_part; i++) {
+        char dev[64];
+        snprintf(dev, sizeof dev, "%s/%.31s", block_dir, cands[i]);
+        if (try_mount_dev(dev, mount_dir, read_write)) {
+            if (out_dir && out_n) snprintf(out_dir, out_n, "%s", mount_dir);
+            if (out_dev && dev_n) snprintf(out_dev, dev_n, "%s", dev);
+            return 1;
+        }
+    }
+    for (int i = 0; i < n_disk; i++) {
+        char dev[64];
+        snprintf(dev, sizeof dev, "%s/%.31s", block_dir, disks[i]);
+        if (try_mount_dev(dev, mount_dir, read_write)) {
+            if (out_dir && out_n) snprintf(out_dir, out_n, "%s", mount_dir);
+            if (out_dev && dev_n) snprintf(out_dev, dev_n, "%s", dev);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void otg_source_unmount(const char *mount_dir) {
+    if (!mount_dir || !*mount_dir) return;
+    (void)umount2(mount_dir, MNT_DETACH);
+}
+#else
+int otg_source_mount_block(const char *mount_dir, int read_write,
+                           char *out_dir, size_t out_n,
+                           char *out_dev, size_t dev_n) {
+    (void)mount_dir; (void)read_write;
+    if (out_dir && out_n) out_dir[0] = '\0';
+    if (out_dev && dev_n) out_dev[0] = '\0';
+    return 0;
+}
+
+void otg_source_unmount(const char *mount_dir) {
+    (void)mount_dir;
+}
+#endif
 
 static void scan_dir(const char *base, const char *rel, int depth, int include_srt,
                      otg_file_t *files, int *count, int max_files) {

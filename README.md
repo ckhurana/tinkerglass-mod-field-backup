@@ -23,8 +23,9 @@ tg dev pack --dir=../tinkerglass-mod-field-backup
 tg dev check --dir=../tinkerglass-mod-field-backup
 ```
 
-## Hardware Validation Status
+## Hardware Notes (DJI Goggles 3 + O4 Air Unit Lite)
 
-**Host-tested only; not yet validated on hardware.** Specifically to verify on real Goggles 3 (`01.00.1600`) with an O4 Air Unit Lite:
-- Whether Android `vold` auto-mounts the O4 Air Unit Lite under `/mnt/media_rw/<name>` when connected via USB-C OTG.
-- Power delivery and thermal behavior during extended transfers.
+- **Power the drone / O4 Air Unit Lite with a LiPo battery (props off)** — or use a **USB-C OTG power-injection adapter / powered hub with a 5V power bank** — before plugging into the goggles' USB-C port. USB-only power from the goggles lights the O4 LED but does not supply enough current for the O4's USB storage controller to enumerate.
+- Use a **USB-C OTG adapter** on the goggles side plus a **USB-A to USB-C data cable** to the drone.
+- Android `vold` on Goggles 3 (`01.00.1600`) does not auto-mount USB mass-storage devices; `field_backup` automatically mounts any connected `/dev/block/sd*` partition (such as a USB flash drive) or whole-disk superfloppy (such as the O4 Air Unit Lite's raw `/dev/block/sda`) using `exfat`/`vfat`/`msdos` — **read-only by default** (`MS_RDONLY`), switching to read-write only when `confirm_delete` is enabled.
+- Scans `DCIM/` if present, otherwise scans the drive root (up to 3 folders deep), so regular pendrives and cameras work too.
