@@ -170,7 +170,7 @@ int otg_copy_batch(otg_file_t *files, int n, int *verified_flags,
     if (verified_flags) memset(verified_flags, 0, (size_t)n * sizeof(int));
 
     if (mkdir_p(dest_dir) < 0) {
-        snprintf(res->error, sizeof res->error, "Cannot create %s: %s", dest_dir, strerror(errno));
+        snprintf(res->error, sizeof res->error, "Cannot create %.180s: %.64s", dest_dir, strerror(errno));
         return -1;
     }
 

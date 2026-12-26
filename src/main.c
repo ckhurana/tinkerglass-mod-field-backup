@@ -25,7 +25,7 @@
 #include <unistd.h>
 
 typedef struct {
-    char dest_folder[64];
+    char dest_folder[128];
     int naming_mode;
     int include_srt;
     int verify_sha256;
@@ -433,7 +433,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 snprintf(note, sizeof note, "Cancelled (%d copied)", res.copied);
                 note_failed = 1;
             } else if (rc != 0) {
-                snprintf(note, sizeof note, "%s", res.error[0] ? res.error : "Copy failed");
+                snprintf(note, sizeof note, "%.127s", res.error[0] ? res.error : "Copy failed");
                 note_failed = 1;
             } else {
                 snprintf(note, sizeof note, "Done: %d copied, %d skipped", res.copied, res.skipped);
