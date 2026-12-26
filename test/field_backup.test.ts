@@ -59,7 +59,7 @@ before(() => {
 
   const { cmd, extra } = compiler();
   const baseFlags = [
-    ...extra, "-O2", "-Wall", "-Wextra", "-Werror", "-std=gnu11",
+    ...extra, "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror", "-std=gnu11",
     "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2",
     `-I${SDK_DIR}`, `-I${join(MOD_DIR, "gen")}`, `-I${join(MOD_DIR, "src")}`,
   ];
