@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   build:
-    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@main
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@63d0d18d4b74dd62e8d30a77ecb0de7f078c8d91

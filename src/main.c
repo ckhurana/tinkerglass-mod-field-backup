@@ -189,7 +189,7 @@ static int on_ui_progress(const otg_progress_t *p, void *arg) {
     tg_ui_item items[2] = {
         { .label = p->current_name ? p->current_name : "Copying…",
           .value = count_s, .detail = detail,
-          .kind = TG_ITEM_METER, .pos = pct, .min = 0, .max = 1000,
+          .kind = TG_ITEM_SLIDER, .pos = pct, .min = 0, .max = 1000,
           .icon = TG_ICON_DEVICES, .dot = TG_UI_DOT_BLUE },
         { .label = "Press BACK to cancel safely", .kind = TG_ITEM_NOTE }
     };
@@ -239,7 +239,6 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
     if (!ui) return 1;
     tg_ui_load_palette(ui);
     tg_ui_key_sounds(ui);
-    tg_ui_pointer(ui, 1);
 
     otg_file_t *files = calloc(TG_FIELD_BACKUP_MAX_FILES, sizeof *files);
     int *verified = calloc(TG_FIELD_BACKUP_MAX_FILES, sizeof *verified);
@@ -406,18 +405,14 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             items[nitems++] = (tg_ui_item){
                 .label = "USB Storage", .value = src_val,
                 .detail = src_detail[0] ? src_detail : NULL,
-                .kind = TG_ITEM_METER,
-                .pos = src_dk.available && src_dk.total_bytes ? (int)(((src_dk.total_bytes - src_dk.free_bytes) * 1000ULL) / src_dk.total_bytes) : 0,
-                .min = 0, .max = src_dk.available ? 1000 : 0,
+                .kind = TG_ITEM_LIVE,
                 .icon = TG_ICON_DEVICES, .dot = have_src ? TG_UI_DOT_GREEN : TG_UI_DOT_AMBER
             };
             items[nitems++] = (tg_ui_item){ .label = "DESTINATION", .kind = TG_ITEM_HEADER };
             items[nitems++] = (tg_ui_item){
                 .label = "Goggles SD Card", .value = sd_val,
                 .detail = sd_detail[0] ? sd_detail : NULL,
-                .kind = TG_ITEM_METER,
-                .pos = sd_dk.available && sd_dk.total_bytes ? (int)(((sd_dk.total_bytes - sd_dk.free_bytes) * 1000ULL) / sd_dk.total_bytes) : 0,
-                .min = 0, .max = sd_dk.available ? 1000 : 0,
+                .kind = TG_ITEM_LIVE,
                 .icon = TG_ICON_DEVICES, .dot = sd_dk.available ? TG_UI_DOT_GREEN : TG_UI_DOT_RED
             };
             items[nitems++] = (tg_ui_item){ .label = "New since last backup", .detail = new_s, .kind = TG_ITEM_ACTION };
@@ -481,13 +476,6 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             continue;
         }
         if (k == TG_UI_EXIT) break;
-        if (k == TG_UI_POINT) continue;
-        if (k == TG_UI_CLICK) {
-            tg_ui_target ht = tg_ui_hit(ui);
-            if (ht.zone == TG_UI_NOWHERE) break;
-            if (ht.zone == TG_UI_TAB && ht.index >= 0 && ht.index < 3) { tab = ht.index; focus = 0; sel = 0; continue; }
-            if (ht.zone == TG_UI_ITEM && ht.index >= 0 && ht.index < nitems) { focus = 1; sel = ht.index; k = TG_UI_OK; }
-        }
 
         if (!focus) {
             if (k == TG_UI_BACK) break;
