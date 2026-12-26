@@ -376,7 +376,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             src_detail[0] = '\0';
         }
 
-        char usb_dev_s[128], usb_space_s[80], usb_files_s[64];
+        char usb_dev_s[128], usb_space_s[80], usb_files_s[64], all_detail[48];
         if (have_src && did_mount && mounted_dev[0]) {
             snprintf(usb_dev_s, sizeof usb_dev_s, "%.63s (%.15s, %s)",
                      mounted_dev, mounted_fs[0] ? mounted_fs : "usb", mounted_rw ? "rw" : "ro");
@@ -428,7 +428,14 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             if (!have_src || nfiles == 0) {
                 items[nitems++] = (tg_ui_item){ .label = have_src ? "No media files found" : "Connect drone via USB-C", .kind = TG_ITEM_NOTE };
             } else {
+                snprintf(all_detail, sizeof all_detail, "%d of %d selected", sel_count, nfiles);
                 items[nitems++] = (tg_ui_item){ .label = "Start selected backup", .detail = sel_s, .kind = TG_ITEM_ACTION };
+                items[nitems++] = (tg_ui_item){
+                    .label = (sel_count == nfiles) ? "Deselect all" : "Select all",
+                    .detail = all_detail,
+                    .kind = TG_ITEM_TOGGLE,
+                    .pos = (sel_count == nfiles) ? 1 : 0
+                };
                 items[nitems++] = (tg_ui_item){ .label = "Preview highlighted file", .detail = "Press RIGHT on a file below", .kind = TG_ITEM_NOTE };
                 for (int i = 0; i < nfiles; i++) {
                     char sz[32];
@@ -500,8 +507,8 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
         if (k == TG_UI_BACK || k == TG_UI_LEFT) { focus = 0; continue; }
         if (k == TG_UI_UP) { sel = tg_ui_move(items, nitems, sel, -1); continue; }
         if (k == TG_UI_DOWN) { sel = tg_ui_move(items, nitems, sel, 1); continue; }
-        if (k == TG_UI_RIGHT && tab == 1 && sel >= 2 && sel - 2 < nfiles) {
-            show_preview(ui, &files[sel - 2], cfg->naming_mode);
+        if (k == TG_UI_RIGHT && tab == 1 && sel >= 3 && sel - 3 < nfiles) {
+            show_preview(ui, &files[sel - 3], cfg->naming_mode);
             continue;
         }
 
@@ -547,8 +554,13 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 }
                 continue;
             }
-            if (tab == 1 && sel >= 2 && sel - 2 < nfiles) {
-                files[sel - 2].selected = !files[sel - 2].selected;
+            if (tab == 1 && sel == 1 && nfiles > 0) {
+                int next_sel = (sel_count == nfiles) ? 0 : 1;
+                for (int i = 0; i < nfiles; i++) files[i].selected = next_sel;
+                continue;
+            }
+            if (tab == 1 && sel >= 3 && sel - 3 < nfiles) {
+                files[sel - 3].selected = !files[sel - 3].selected;
                 continue;
             }
             int start_mode = -1; /* 0 = new, 1 = all, 2 = selected */
