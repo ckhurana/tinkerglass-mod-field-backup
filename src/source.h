@@ -48,6 +48,10 @@ int otg_source_mount_block(const char *mount_dir, int read_write,
 /* Detach-unmount a path previously mounted by otg_source_mount_block(). */
 void otg_source_unmount(const char *mount_dir);
 
+/* Read and sanitize the USB product string for a block device (e.g. /dev/block/sda ->
+ * "O4-DKKKP6F001027Z"). Returns 1 if a non-empty name was written to out, 0 otherwise. */
+int otg_block_usb_label(const char *dev_path, char *out, size_t out_n);
+
 /* Scan source_dir (preferring source_dir/DCIM if present) for video/media files.
  * Returns number of files found (capped at max_files), or -1 on error. */
 int otg_source_scan(const char *source_dir, int include_srt, otg_file_t *files, int max_files);

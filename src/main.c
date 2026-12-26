@@ -26,6 +26,7 @@
 
 typedef struct {
     char dest_folder[128];
+    int device_subfolder;
     int naming_mode;
     int include_srt;
     int verify_sha256;
@@ -66,6 +67,8 @@ static void cfg_load(const char *path, app_cfg_t *cfg) {
         !strchr(val, '/') && !strchr(val, '\\') && strcmp(val, ".") && strcmp(val, "..")) {
         snprintf(cfg->dest_folder, sizeof cfg->dest_folder, "%s", val);
     }
+    if (kv_get(buf, "device_subfolder", val, sizeof val))
+        cfg->device_subfolder = (!strcmp(val, "1") || !strcmp(val, "true"));
     if (kv_get(buf, "naming", val, sizeof val)) cfg->naming_mode = otg_naming_parse(val);
     if (kv_get(buf, "include_srt", val, sizeof val))
         cfg->include_srt = (!strcmp(val, "1") || !strcmp(val, "true"));
@@ -91,8 +94,10 @@ static void write_status(const char *run_dir, const char *tone, const char *val,
 }
 #endif
 
-static void build_dest_dir(const char *sdcard_dir, const char *dest_folder, char *out, size_t n) {
-    snprintf(out, n, "%s/DCIM/%s", sdcard_dir, dest_folder);
+static void build_dest_dir(const char *sdcard_dir, const char *dest_folder,
+                           const char *sub, char *out, size_t n) {
+    if (sub && sub[0]) snprintf(out, n, "%s/DCIM/%s/%s", sdcard_dir, dest_folder, sub);
+    else snprintf(out, n, "%s/DCIM/%s", sdcard_dir, dest_folder);
 }
 
 static int run_cli(const char *src_dir, const char *dest_dir, const char *data_dir,
@@ -242,14 +247,17 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
 
     otg_manifest_t manifest;
     otg_manifest_init(&manifest);
-    char mpath[832], dest_dir[768], src_dir[640], mnt_dir[600], mounted_dev[64], mounted_fs[16], ejected_dev[64];
+    char mpath[832], dest_dir[768], dest_label[192], src_dir[640], mnt_dir[600];
+    char mounted_dev[64], mounted_fs[16], usb_label[64], ejected_dev[64];
     ensure_dir(data_dir);
-    build_dest_dir(opt_sdcard, cfg->dest_folder, dest_dir, sizeof dest_dir);
-    snprintf(mpath, sizeof mpath, "%s/%s", dest_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
-    snprintf(mnt_dir, sizeof mnt_dir, "%.512s/usb_mnt", (run_dir && *run_dir) ? run_dir : data_dir);
     mounted_dev[0] = '\0';
     mounted_fs[0] = '\0';
+    usb_label[0] = '\0';
     ejected_dev[0] = '\0';
+    build_dest_dir(opt_sdcard, cfg->dest_folder, NULL, dest_dir, sizeof dest_dir);
+    snprintf(dest_label, sizeof dest_label, "%s", cfg->dest_folder);
+    snprintf(mpath, sizeof mpath, "%s/%s", dest_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
+    snprintf(mnt_dir, sizeof mnt_dir, "%.512s/usb_mnt", (run_dir && *run_dir) ? run_dir : data_dir);
     (void)otg_manifest_load(&manifest, mpath);
 
     int have_src = 0, nfiles = 0, did_mount = 0, mounted_rw = 0, ejected = 0;
@@ -289,6 +297,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                         did_mount = 0;
                         mounted_dev[0] = '\0';
                         mounted_fs[0] = '\0';
+                        usb_label[0] = '\0';
                         mounted_rw = 0;
                     } else {
                         have_src = 1;
@@ -307,9 +316,18 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                                                           mounted_fs, sizeof mounted_fs,
                                                           &mounted_rw);
                         did_mount = have_src;
+                        if (did_mount) {
+                            (void)otg_block_usb_label(mounted_dev, usb_label, sizeof usb_label);
+                        }
                     }
                 }
             }
+            const char *sub = (cfg->device_subfolder && usb_label[0]) ? usb_label : NULL;
+            build_dest_dir(opt_sdcard, cfg->dest_folder, sub, dest_dir, sizeof dest_dir);
+            if (sub) snprintf(dest_label, sizeof dest_label, "%.127s/%.63s", cfg->dest_folder, sub);
+            else snprintf(dest_label, sizeof dest_label, "%s", cfg->dest_folder);
+            snprintf(mpath, sizeof mpath, "%s/%s", dest_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
+            (void)otg_manifest_load(&manifest, mpath);
             nfiles = have_src ? otg_source_scan(src_dir, cfg->include_srt, files, TG_FIELD_BACKUP_MAX_FILES) : 0;
             if (nfiles < 0) nfiles = 0;
             for (int i = 0; i < nfiles; i++) {
@@ -434,7 +452,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             items[nitems++] = (tg_ui_item){ .label = "USB device", .value = usb_dev_s, .kind = TG_ITEM_ROW };
             items[nitems++] = (tg_ui_item){ .label = "USB capacity", .value = usb_space_s, .kind = TG_ITEM_ROW };
             items[nitems++] = (tg_ui_item){ .label = "Media files", .value = usb_files_s, .kind = TG_ITEM_ROW };
-            items[nitems++] = (tg_ui_item){ .label = "Destination", .value = cfg->dest_folder, .kind = TG_ITEM_ROW };
+            items[nitems++] = (tg_ui_item){ .label = "Destination", .value = dest_label, .kind = TG_ITEM_ROW };
             items[nitems++] = (tg_ui_item){
                 .label = "File naming",
                 .value = cfg->naming_mode == OTG_NAME_DATE_PREFIX ? "Date prefix" :
@@ -496,6 +514,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                     did_mount = 0;
                     mounted_dev[0] = '\0';
                     mounted_fs[0] = '\0';
+                    usb_label[0] = '\0';
                     mounted_rw = 0;
                     have_src = 0;
                     nfiles = 0;
@@ -562,7 +581,11 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                 snprintf(note, sizeof note, "%.127s", res.error[0] ? res.error : "Copy failed");
                 note_failed = 1;
             } else {
-                snprintf(note, sizeof note, "Done: %d copied, %d skipped", res.copied, res.skipped);
+                if (res.skipped > 0) {
+                    snprintf(note, sizeof note, "Done: %d copied, %d already on SD", res.copied, res.skipped);
+                } else {
+                    snprintf(note, sizeof note, "Done: %d copied", res.copied);
+                }
                 note_failed = 0;
                 write_status(run_dir, "green", "Backed up", note);
                 if (cfg->confirm_delete && (res.copied + res.skipped) > 0) {
@@ -620,7 +643,7 @@ int main(int argc, char **argv) {
     if (opt_cli) {
         char dest_dir[768];
         if (opt_dest && *opt_dest) snprintf(dest_dir, sizeof dest_dir, "%s", opt_dest);
-        else build_dest_dir(TG_FIELD_BACKUP_SDCARD_DIR, cfg.dest_folder, dest_dir, sizeof dest_dir);
+        else build_dest_dir(TG_FIELD_BACKUP_SDCARD_DIR, cfg.dest_folder, NULL, dest_dir, sizeof dest_dir);
         return run_cli(opt_src ? opt_src : "", dest_dir, opt_data, opt_mode, &cfg, opt_delete);
     }
 

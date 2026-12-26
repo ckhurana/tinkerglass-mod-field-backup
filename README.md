@@ -12,6 +12,7 @@ A standalone [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod f
 - **Preserves original filenames by default** (`Original`), with optional **Date prefix** and **Backup prefix** renaming schemes.
 - **Safe copying:** Streams in `256 KiB` chunks to a `.partial` file, guards free space on the destination SD card, verifies by **Size** (default) or **SHA-256**, and atomically renames into place.
 - **Optional delete prompt:** Off by default (`confirm_delete`). Only offered after a verified copy completes, behind an explicit confirmation dialog.
+- **Optional folder per drone/USB:** Off by default (`device_subfolder`). When enabled, saves each connected drone or USB drive into its own subfolder named after its USB product ID (e.g. `DCIM/Field_Backup/O4-DKKKP6F001027Z/`), each with its own `backed_up.idx`.
 
 ## Development & Packaging
 

@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -174,6 +175,55 @@ void otg_source_unmount(const char *mount_dir) {
     sync();
     (void)umount2(mount_dir, MNT_DETACH);
 }
+
+static void sanitize_label(const char *in, char *out, size_t out_n) {
+    size_t j = 0;
+    for (size_t i = 0; in[i] && j + 1 < out_n && j < 48; i++) {
+        unsigned char c = (unsigned char)in[i];
+        if (c == '\r' || c == '\n') break;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+            out[j++] = (char)c;
+        } else if (c == ' ' || c == '.') {
+            if (j > 0 && out[j - 1] != '_') out[j++] = '_';
+        }
+    }
+    while (j > 0 && (out[j - 1] == '_' || out[j - 1] == '-')) j--;
+    out[j] = '\0';
+}
+
+int otg_block_usb_label(const char *dev_path, char *out, size_t out_n) {
+    if (!out || out_n == 0) return 0;
+    out[0] = '\0';
+    if (!dev_path || !*dev_path) return 0;
+
+    const char *base = strrchr(dev_path, '/');
+    base = base ? base + 1 : dev_path;
+    if (!*base || strlen(base) > 31) return 0;
+
+    char sys_link[64], cur[PATH_MAX];
+    snprintf(sys_link, sizeof sys_link, "/sys/class/block/%.31s", base);
+    if (!realpath(sys_link, cur)) return 0;
+
+    /* Walk up sysfs from the block device to find the USB device's "product" file. */
+    for (int depth = 0; depth < 10; depth++) {
+        char prod_path[PATH_MAX + 16];
+        if (snprintf(prod_path, sizeof prod_path, "%s/product", cur) < (int)sizeof prod_path) {
+            FILE *fp = fopen(prod_path, "r");
+            if (fp) {
+                char buf[96];
+                size_t r = fread(buf, 1, sizeof buf - 1, fp);
+                fclose(fp);
+                buf[r] = '\0';
+                sanitize_label(buf, out, out_n);
+                if (out[0]) return 1;
+            }
+        }
+        char *sl = strrchr(cur, '/');
+        if (!sl || sl == cur) break;
+        *sl = '\0';
+    }
+    return 0;
+}
 #else
 int otg_source_mount_block(const char *mount_dir, int read_write,
                            char *out_dir, size_t out_n,
@@ -190,6 +240,12 @@ int otg_source_mount_block(const char *mount_dir, int read_write,
 
 void otg_source_unmount(const char *mount_dir) {
     (void)mount_dir;
+}
+
+int otg_block_usb_label(const char *dev_path, char *out, size_t out_n) {
+    (void)dev_path;
+    if (out && out_n) out[0] = '\0';
+    return 0;
 }
 #endif
 
