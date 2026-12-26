@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Checkout tinkerglass SDK
+        uses: actions/checkout@v4
+        with:
+          repository: tinkerglass-org/tinkerglass
+          path: tinkerglass
+      - name: Run host tests
+        run: node --test test/field_backup.test.ts
+        working-directory: .

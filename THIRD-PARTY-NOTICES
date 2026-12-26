@@ -1,0 +1,8 @@
+Third-Party Notices
+===================
+
+This mod uses no vendored third-party libraries.
+
+At build time it compiles against the tinkerglass SDK and UI toolkit
+(device/sdk and device/lib/ui from https://github.com/tinkerglass-org/tinkerglass),
+licensed under AGPL-3.0-or-later.

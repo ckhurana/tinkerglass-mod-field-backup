@@ -1,0 +1,99 @@
+{
+  "$schema": "https://tinkerglass.org/contract/mod.schema.json",
+  "schema": 3,
+  "id": "field_backup",
+  "name": "Field Backup",
+  "version": "0.1.0",
+  "summary": "Back up drone footage over USB-C OTG directly to the goggles' SD card.",
+  "description": "Connect a DJI O4 Air Unit (including Lite) or any USB mass-storage drone directly to the goggles' USB-C port and copy footage to the goggles' microSD card without a phone or PC. Supports New since last backup, Backup all, and Selective backup with file preview details, optional naming schemes (keeps original filenames by default), optional SHA-256 verification, and an optional post-copy delete prompt.",
+  "authors": [
+    {
+      "name": "chiragkhurana"
+    }
+  ],
+  "license": "AGPL-3.0-or-later",
+  "maturity": "alpha",
+  "default": false,
+  "sdk": "^1.9.0",
+  "platforms": {
+    "zv902": "1.0.1600"
+  },
+  "requires": {
+    "core.display": "^1.2.0",
+    "core.menu": "^1.1.0"
+  },
+  "capabilities": [
+    "reads files from a connected USB mass-storage mount (excluding the goggles' own SD card and internal storage)",
+    "writes backed-up footage to /mnt/media_rw/sdcard0/DCIM/<dest_folder>",
+    "tracks backed-up file records in the mod's data folder",
+    "deletes copied source files only when confirm_delete is enabled and the user explicitly confirms"
+  ],
+  "build": {
+    "bins": {
+      "field_backup": {
+        "src": ["src/*.c"],
+        "use": ["ui"]
+      }
+    }
+  },
+  "menu": [
+    {
+      "label": "Field Backup",
+      "subtitle": "Copy drone footage over USB-C to SD card",
+      "run": "field_backup",
+      "args": [],
+      "priority": 280,
+      "kind": "app",
+      "page_label": "Open"
+    }
+  ],
+  "config": {
+    "dest_folder": {
+      "type": "string",
+      "label": "Destination folder",
+      "default": "Field_Backup",
+      "live": true,
+      "help": "Subfolder created under the goggles SD card's DCIM directory."
+    },
+    "naming": {
+      "type": "enum",
+      "label": "File naming",
+      "default": "Original",
+      "options": ["Original", "Date prefix", "Backup prefix"],
+      "live": true,
+      "help": "Keep original drone filenames untouched by default, or prepend date/backup prefix."
+    },
+    "include_srt": {
+      "type": "bool",
+      "label": "Include SRT/JPG",
+      "default": true,
+      "live": true,
+      "help": "Include .SRT subtitle/telemetry files and .JPG photos alongside .MP4/.MOV videos."
+    },
+    "verify": {
+      "type": "enum",
+      "label": "Verify copy",
+      "default": "Size",
+      "options": ["Size", "SHA-256"],
+      "live": true,
+      "help": "Check byte size after copy (fast) or compute full SHA-256 hash on both files (slower)."
+    },
+    "confirm_delete": {
+      "type": "bool",
+      "label": "Offer delete after backup",
+      "default": false,
+      "live": true,
+      "help": "When enabled, asks for explicit confirmation to delete verified backed-up files from the drone."
+    }
+  },
+  "home": {
+    "order": 35,
+    "glyph": "devices",
+    "status": "status",
+    "idle": "Ready",
+    "hint": "Connect drone via USB-C to back up"
+  },
+  "page": {
+    "status": true
+  }
+}

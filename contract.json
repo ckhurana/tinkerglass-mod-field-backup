@@ -1,0 +1,14 @@
+{
+  "$comment": "Values owned by the field_backup mod (src/*.c).",
+  "field_backup": {
+    "media_root": "/mnt/media_rw",
+    "sdcard_dir": "/mnt/media_rw/sdcard0",
+    "internal_dir": "/mnt/media_rw/emulated",
+    "default_dest": "Field_Backup",
+    "manifest_file": "backed_up.idx",
+    "log_file": "field_backup.log",
+    "chunk_bytes": 262144,
+    "max_files": 512,
+    "min_free_bytes": 16777216
+  }
+}
