@@ -34,9 +34,26 @@ typedef struct {
 int otg_source_detect(const char *media_root, const char *sdcard_dir, const char *internal_dir,
                       char *out_dir, size_t out_n);
 
+typedef struct {
+    char dev[64];         /* e.g. "/dev/block/sda2" or "/dev/block/sda" */
+    char label[32];       /* e.g. "sda2" or "sda" */
+    uint64_t size_bytes;  /* from /sys/class/block/<name>/size * 512 (0 if unknown) */
+} otg_volume_t;
+
+/* List removable /dev/block/sd* volumes (skipping whole disks that have partitions),
+ * sorted largest-first. Returns number of volumes written (0 on non-Linux or none). */
+int otg_source_list_blocks(otg_volume_t *vols, int max_vols);
+
+/* Mount a specific block device (e.g. "/dev/block/sda2") at mount_dir using
+ * exfat/vfat/msdos (MS_RDONLY when read_write is 0, falling back to MS_RDONLY). */
+int otg_source_mount_dev(const char *dev_path, const char *mount_dir, int read_write,
+                         char *out_dir, size_t out_n,
+                         char *out_fs, size_t fs_n,
+                         int *out_rw);
+
 /* On Linux/Android where vold does not auto-mount USB mass-storage disks (e.g. DJI Goggles 3
- * with O4 Air Unit Lite enumerating as raw /dev/block/sda), mount the first removable
- * /dev/block/sd* partition or whole-disk superfloppy at mount_dir.
+ * with O4 Air Unit Lite enumerating as raw /dev/block/sda), mount the largest mountable
+ * removable /dev/block/sd* partition or whole-disk superfloppy at mount_dir.
  * Uses MS_RDONLY when read_write is 0 (falls back to MS_RDONLY if rw fails).
  * Returns 1 on success, 0 if no mountable USB block device is present. */
 int otg_source_mount_block(const char *mount_dir, int read_write,

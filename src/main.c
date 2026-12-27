@@ -253,12 +253,15 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
     otg_manifest_t manifest;
     otg_manifest_init(&manifest);
     char mpath[832], dest_dir[768], dest_label[192], src_dir[640], mnt_dir[600];
-    char mounted_dev[64], mounted_fs[16], usb_label[64], ejected_dev[64];
+    char mounted_dev[64], mounted_fs[16], usb_label[64], ejected_dev[64], wanted_dev[64];
+    otg_volume_t vols[16];
+    int nvols = 0;
     ensure_dir(data_dir);
     mounted_dev[0] = '\0';
     mounted_fs[0] = '\0';
     usb_label[0] = '\0';
     ejected_dev[0] = '\0';
+    wanted_dev[0] = '\0';
     build_dest_dir(opt_sdcard, cfg->dest_folder, NULL, dest_dir, sizeof dest_dir);
     snprintf(dest_label, sizeof dest_label, "%s", cfg->dest_folder);
     snprintf(mpath, sizeof mpath, "%s/%s", dest_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
@@ -315,16 +318,29 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                                                  TG_FIELD_BACKUP_INTERNAL_DIR,
                                                  src_dir, sizeof src_dir);
                     if (!have_src) {
-                        have_src = otg_source_mount_block(mnt_dir, cfg->confirm_delete,
-                                                          src_dir, sizeof src_dir,
-                                                          mounted_dev, sizeof mounted_dev,
-                                                          mounted_fs, sizeof mounted_fs,
-                                                          &mounted_rw);
+                        nvols = otg_source_list_blocks(vols, 16);
+                        if (wanted_dev[0]) {
+                            have_src = otg_source_mount_dev(wanted_dev, mnt_dir, cfg->confirm_delete,
+                                                            src_dir, sizeof src_dir,
+                                                            mounted_fs, sizeof mounted_fs,
+                                                            &mounted_rw);
+                            if (have_src) snprintf(mounted_dev, sizeof mounted_dev, "%s", wanted_dev);
+                            else wanted_dev[0] = '\0';
+                        }
+                        if (!have_src) {
+                            have_src = otg_source_mount_block(mnt_dir, cfg->confirm_delete,
+                                                              src_dir, sizeof src_dir,
+                                                              mounted_dev, sizeof mounted_dev,
+                                                              mounted_fs, sizeof mounted_fs,
+                                                              &mounted_rw);
+                        }
                         did_mount = have_src;
                         if (did_mount) {
                             (void)otg_block_usb_label(mounted_dev, usb_label, sizeof usb_label);
                         }
                     }
+                } else if (did_mount) {
+                    nvols = otg_source_list_blocks(vols, 16);
                 }
             }
             const char *sub = (cfg->device_subfolder && usb_label[0]) ? usb_label : NULL;
@@ -381,7 +397,7 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             src_detail[0] = '\0';
         }
 
-        char usb_dev_s[128], usb_space_s[80], usb_files_s[64], all_detail[48];
+        char usb_dev_s[128], usb_space_s[80], usb_files_s[64], all_detail[48], vol_detail[112];
         if (have_src && did_mount && mounted_dev[0]) {
             snprintf(usb_dev_s, sizeof usb_dev_s, "%.63s (%.15s, %s)",
                      mounted_dev, mounted_fs[0] ? mounted_fs : "usb", mounted_rw ? "rw" : "ro");
@@ -425,6 +441,12 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             items[nitems++] = (tg_ui_item){ .label = "Backup all files", .detail = have_src ? "Copies all media under DCIM/" : "Connect drone first", .kind = TG_ITEM_ACTION };
             items[nitems++] = (tg_ui_item){ .label = "Eject USB", .detail = did_mount ? "Unmount safely before unplugging" : (ejected ? "Already ejected — safe to unplug" : "No USB drive mounted"), .kind = TG_ITEM_ACTION };
             items[nitems++] = (tg_ui_item){ .label = "Rescan USB-C", .kind = TG_ITEM_ACTION };
+            if (nvols > 1) {
+                const char *cur = strrchr(mounted_dev, '/');
+                snprintf(vol_detail, sizeof vol_detail, "%s · %d volumes found",
+                         cur ? cur + 1 : (mounted_dev[0] ? mounted_dev : "none"), nvols);
+                items[nitems++] = (tg_ui_item){ .label = "Switch USB volume", .detail = vol_detail, .kind = TG_ITEM_ACTION };
+            }
         } else if (tab == 1) {
             if (!have_src || nfiles == 0) {
                 items[nitems++] = (tg_ui_item){ .label = have_src ? "No media files found" : "Connect drone via USB-C", .kind = TG_ITEM_NOTE };
@@ -531,9 +553,36 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             if ((tab == 0 && sel == 6) || (tab == 2 && sel == 9)) {
                 ejected = 0;
                 ejected_dev[0] = '\0';
+                wanted_dev[0] = '\0';
                 need_rescan = 1;
                 snprintf(note, sizeof note, "Rescanned");
                 note_failed = 0;
+                continue;
+            }
+            if (tab == 0 && sel == 7 && nvols > 1) {
+                char opt_buf[16][64];
+                const char *opts[16];
+                int cur = 0;
+                for (int i = 0; i < nvols; i++) {
+                    char sz[24];
+                    otg_fmt_bytes(vols[i].size_bytes, sz, sizeof sz);
+                    snprintf(opt_buf[i], sizeof opt_buf[i], "%s (%s)", vols[i].label, sz);
+                    opts[i] = opt_buf[i];
+                    if (mounted_dev[0] && !strcmp(vols[i].dev, mounted_dev)) cur = i;
+                }
+                int pick = tg_ui_dropdown(ui, "Choose USB volume", opts, nvols, cur);
+                if (pick >= 0 && pick < nvols && strcmp(vols[pick].dev, mounted_dev) != 0) {
+                    if (did_mount) otg_source_unmount(mnt_dir);
+                    did_mount = 0;
+                    mounted_dev[0] = '\0';
+                    mounted_fs[0] = '\0';
+                    usb_label[0] = '\0';
+                    ejected = 0;
+                    snprintf(wanted_dev, sizeof wanted_dev, "%s", vols[pick].dev);
+                    need_rescan = 1;
+                    snprintf(note, sizeof note, "Switched to %s", vols[pick].label);
+                    note_failed = 0;
+                }
                 continue;
             }
             if (tab == 2 && sel == 10) {
