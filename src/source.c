@@ -80,8 +80,66 @@ static int is_sd_block_name(const char *name, int want_part) {
     return 1;
 }
 
-static int cmp_str(const void *a, const void *b) {
-    return strcmp((const char *)a, (const char *)b);
+static int cmp_vol_desc(const void *a, const void *b) {
+    const otg_volume_t *va = (const otg_volume_t *)a;
+    const otg_volume_t *vb = (const otg_volume_t *)b;
+    if (va->size_bytes != vb->size_bytes) return (vb->size_bytes > va->size_bytes) ? 1 : -1;
+    return strcmp(va->label, vb->label);
+}
+
+static uint64_t read_block_size(const char *name) {
+    char path[96];
+    snprintf(path, sizeof path, "/sys/class/block/%.31s/size", name);
+    FILE *fp = fopen(path, "r");
+    if (!fp) return 0;
+    unsigned long long sectors = 0;
+    int ok = (fscanf(fp, "%llu", &sectors) == 1);
+    fclose(fp);
+    return ok ? (uint64_t)sectors * 512ULL : 0;
+}
+
+static int has_partition_for(char parts[][32], int n_part, const char *disk) {
+    for (int i = 0; i < n_part; i++) {
+        if (parts[i][0] == disk[0] && parts[i][1] == disk[1] && parts[i][2] == disk[2]) return 1;
+    }
+    return 0;
+}
+
+int otg_source_list_blocks(otg_volume_t *vols, int max_vols) {
+    if (!vols || max_vols <= 0) return 0;
+    static const char *const block_dir = "/dev/block";
+    DIR *d = opendir(block_dir);
+    if (!d) return 0;
+
+    char parts[32][32], disks[16][32];
+    int n_part = 0, n_disk = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strlen(e->d_name) >= sizeof parts[0]) continue;
+        if (is_sd_block_name(e->d_name, 1) && n_part < 32) {
+            snprintf(parts[n_part++], sizeof parts[0], "%.31s", e->d_name);
+        } else if (is_sd_block_name(e->d_name, 0) && n_disk < 16) {
+            snprintf(disks[n_disk++], sizeof disks[0], "%.31s", e->d_name);
+        }
+    }
+    closedir(d);
+
+    int n = 0;
+    for (int i = 0; i < n_part && n < max_vols; i++) {
+        snprintf(vols[n].label, sizeof vols[n].label, "%.31s", parts[i]);
+        snprintf(vols[n].dev, sizeof vols[n].dev, "%s/%.31s", block_dir, parts[i]);
+        vols[n].size_bytes = read_block_size(parts[i]);
+        n++;
+    }
+    for (int i = 0; i < n_disk && n < max_vols; i++) {
+        if (has_partition_for(parts, n_part, disks[i])) continue;
+        snprintf(vols[n].label, sizeof vols[n].label, "%.31s", disks[i]);
+        snprintf(vols[n].dev, sizeof vols[n].dev, "%s/%.31s", block_dir, disks[i]);
+        vols[n].size_bytes = read_block_size(disks[i]);
+        n++;
+    }
+    if (n > 1) qsort(vols, (size_t)n, sizeof vols[0], cmp_vol_desc);
+    return n;
 }
 
 static int try_mount_dev(const char *dev, const char *mount_dir, int read_write,
@@ -105,6 +163,27 @@ static int try_mount_dev(const char *dev, const char *mount_dir, int read_write,
     return 0;
 }
 
+int otg_source_mount_dev(const char *dev_path, const char *mount_dir, int read_write,
+                         char *out_dir, size_t out_n,
+                         char *out_fs, size_t fs_n,
+                         int *out_rw) {
+    if (out_dir && out_n) out_dir[0] = '\0';
+    if (out_fs && fs_n) out_fs[0] = '\0';
+    if (out_rw) *out_rw = 0;
+    if (!dev_path || !*dev_path || !mount_dir || !*mount_dir) return 0;
+
+    (void)mkdir(mount_dir, 0755);
+    (void)umount2(mount_dir, MNT_DETACH);
+
+    const char *fstype = NULL;
+    int rw = 0;
+    if (!try_mount_dev(dev_path, mount_dir, read_write, &fstype, &rw)) return 0;
+    if (out_dir && out_n) snprintf(out_dir, out_n, "%s", mount_dir);
+    if (out_fs && fs_n && fstype) snprintf(out_fs, fs_n, "%s", fstype);
+    if (out_rw) *out_rw = rw;
+    return 1;
+}
+
 int otg_source_mount_block(const char *mount_dir, int read_write,
                            char *out_dir, size_t out_n,
                            char *out_dev, size_t dev_n,
@@ -116,54 +195,12 @@ int otg_source_mount_block(const char *mount_dir, int read_write,
     if (out_rw) *out_rw = 0;
     if (!mount_dir || !*mount_dir) return 0;
 
-    static const char *const block_dir = "/dev/block";
-    DIR *d = opendir(block_dir);
-    if (!d) return 0;
-
-    char cands[32][32];
-    int n_part = 0, n_disk = 0;
-    char disks[16][32];
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
-        if (strlen(e->d_name) >= sizeof cands[0]) continue;
-        if (is_sd_block_name(e->d_name, 1) && n_part < 32) {
-            snprintf(cands[n_part++], sizeof cands[0], "%.31s", e->d_name);
-        } else if (is_sd_block_name(e->d_name, 0) && n_disk < 16) {
-            snprintf(disks[n_disk++], sizeof disks[0], "%.31s", e->d_name);
-        }
-    }
-    closedir(d);
-
-    if (n_part == 0 && n_disk == 0) return 0;
-    if (n_part > 1) qsort(cands, (size_t)n_part, sizeof cands[0], cmp_str);
-    if (n_disk > 1) qsort(disks, (size_t)n_disk, sizeof disks[0], cmp_str);
-
-    /* Ensure mount point exists and clear any stale detached mount. */
-    (void)mkdir(mount_dir, 0755);
-    (void)umount2(mount_dir, MNT_DETACH);
-
-    /* Prefer partitions (e.g. sda1) over whole disks (e.g. sda). */
-    const char *fstype = NULL;
-    int rw = 0;
-    for (int i = 0; i < n_part; i++) {
-        char dev[64];
-        snprintf(dev, sizeof dev, "%s/%.31s", block_dir, cands[i]);
-        if (try_mount_dev(dev, mount_dir, read_write, &fstype, &rw)) {
-            if (out_dir && out_n) snprintf(out_dir, out_n, "%s", mount_dir);
-            if (out_dev && dev_n) snprintf(out_dev, dev_n, "%s", dev);
-            if (out_fs && fs_n && fstype) snprintf(out_fs, fs_n, "%s", fstype);
-            if (out_rw) *out_rw = rw;
-            return 1;
-        }
-    }
-    for (int i = 0; i < n_disk; i++) {
-        char dev[64];
-        snprintf(dev, sizeof dev, "%s/%.31s", block_dir, disks[i]);
-        if (try_mount_dev(dev, mount_dir, read_write, &fstype, &rw)) {
-            if (out_dir && out_n) snprintf(out_dir, out_n, "%s", mount_dir);
-            if (out_dev && dev_n) snprintf(out_dev, dev_n, "%s", dev);
-            if (out_fs && fs_n && fstype) snprintf(out_fs, fs_n, "%s", fstype);
-            if (out_rw) *out_rw = rw;
+    otg_volume_t vols[32];
+    int n = otg_source_list_blocks(vols, 32);
+    for (int i = 0; i < n; i++) {
+        if (otg_source_mount_dev(vols[i].dev, mount_dir, read_write,
+                                 out_dir, out_n, out_fs, fs_n, out_rw)) {
+            if (out_dev && dev_n) snprintf(out_dev, dev_n, "%s", vols[i].dev);
             return 1;
         }
     }
@@ -225,6 +262,22 @@ int otg_block_usb_label(const char *dev_path, char *out, size_t out_n) {
     return 0;
 }
 #else
+int otg_source_list_blocks(otg_volume_t *vols, int max_vols) {
+    (void)vols; (void)max_vols;
+    return 0;
+}
+
+int otg_source_mount_dev(const char *dev_path, const char *mount_dir, int read_write,
+                         char *out_dir, size_t out_n,
+                         char *out_fs, size_t fs_n,
+                         int *out_rw) {
+    (void)dev_path; (void)mount_dir; (void)read_write;
+    if (out_dir && out_n) out_dir[0] = '\0';
+    if (out_fs && fs_n) out_fs[0] = '\0';
+    if (out_rw) *out_rw = 0;
+    return 0;
+}
+
 int otg_source_mount_block(const char *mount_dir, int read_write,
                            char *out_dir, size_t out_n,
                            char *out_dev, size_t dev_n,
