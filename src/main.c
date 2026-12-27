@@ -324,8 +324,15 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
                                                             src_dir, sizeof src_dir,
                                                             mounted_fs, sizeof mounted_fs,
                                                             &mounted_rw);
-                            if (have_src) snprintf(mounted_dev, sizeof mounted_dev, "%s", wanted_dev);
-                            else wanted_dev[0] = '\0';
+                            if (have_src) {
+                                snprintf(mounted_dev, sizeof mounted_dev, "%s", wanted_dev);
+                            } else {
+                                const char *wn = strrchr(wanted_dev, '/');
+                                snprintf(note, sizeof note, "Cannot mount %s (not exFAT/FAT)",
+                                         wn ? wn + 1 : wanted_dev);
+                                note_failed = 1;
+                                wanted_dev[0] = '\0';
+                            }
                         }
                         if (!have_src) {
                             have_src = otg_source_mount_block(mnt_dir, cfg->confirm_delete,
