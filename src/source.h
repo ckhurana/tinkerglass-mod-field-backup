@@ -40,8 +40,9 @@ typedef struct {
     uint64_t size_bytes;  /* from /sys/class/block/<name>/size * 512 (0 if unknown) */
 } otg_volume_t;
 
-/* List removable /dev/block/sd* volumes (skipping whole disks that have partitions),
- * sorted largest-first. Returns number of volumes written (0 on non-Linux or none). */
+/* List removable USB /dev/block/sd* volumes (verifying USB bus via sysfs and skipping
+ * already-mounted devices and whole disks that have partitions), sorted largest-first.
+ * Returns number of volumes written (0 on non-Linux or none). */
 int otg_source_list_blocks(otg_volume_t *vols, int max_vols);
 
 /* Mount a specific block device (e.g. "/dev/block/sda2") at mount_dir using
@@ -70,8 +71,10 @@ void otg_source_unmount(const char *mount_dir);
 int otg_block_usb_label(const char *dev_path, char *out, size_t out_n);
 
 /* Scan source_dir (preferring source_dir/DCIM if present) for video/media files.
+ * If out_truncated is non-NULL, sets *out_truncated = 1 if more than max_files exist.
  * Returns number of files found (capped at max_files), or -1 on error. */
-int otg_source_scan(const char *source_dir, int include_srt, otg_file_t *files, int max_files);
+int otg_source_scan(const char *source_dir, int include_srt, otg_file_t *files, int max_files,
+                    int *out_truncated);
 
 void otg_disk_stats(const char *path, otg_disk_t *out);
 

@@ -131,9 +131,20 @@ test("optional Backup prefix naming and non-default delete flag behave safely", 
   assert.equal(existsSync(join(altDest, "BK_DJI_20261226120000_0001_D.MP4")), true);
   assert.equal(existsSync(join(DRONE_DIR, "DCIM", "100MEDIA", "DJI_20261226120000_0001_D.MP4")), true);
 
-  // Enable confirm_delete=1 -> verified files are deleted
+  // Enable confirm_delete=1 with verify=Size -> skipped same-size files are NOT deleted
+  const delSizeCfg = join(TMP, "del_size.conf");
+  writeFileSync(delSizeCfg, "dest_folder=Field_Backup\nnaming=Original\ninclude_srt=1\nverify=Size\nconfirm_delete=1\n");
+  const outDelSize = execFileSync(
+    BIN,
+    ["--cli", `--src=${DRONE_DIR}`, `--dest=${DEST_DIR}`, `--data=${DATA_DIR}`, "--mode=all", "--delete"],
+    { env: { ...process.env, TG_CONFIG_FILE: delSizeCfg } },
+  ).toString().trim();
+  assert.match(outDelSize, /skipped=3 failed=0 deleted=0/);
+  assert.equal(existsSync(join(DRONE_DIR, "DCIM", "100MEDIA", "DJI_20261226120000_0001_D.MP4")), true);
+
+  // Enable confirm_delete=1 with verify=SHA-256 -> verified matching files are deleted
   const delCfg = join(TMP, "del.conf");
-  writeFileSync(delCfg, "dest_folder=Field_Backup\nnaming=Original\ninclude_srt=1\nverify=Size\nconfirm_delete=1\n");
+  writeFileSync(delCfg, "dest_folder=Field_Backup\nnaming=Original\ninclude_srt=1\nverify=SHA-256\nconfirm_delete=1\n");
   const outDel = execFileSync(
     BIN,
     ["--cli", `--src=${DRONE_DIR}`, `--dest=${DEST_DIR}`, `--data=${DATA_DIR}`, "--mode=all", "--delete"],

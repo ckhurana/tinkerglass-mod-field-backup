@@ -3,7 +3,7 @@
   "schema": 3,
   "id": "field_backup",
   "name": "Field Backup",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "summary": "Back up drone footage over USB-C OTG directly to the goggles' SD card.",
   "description": "Connect a DJI O4 Air Unit (including Lite) or any USB mass-storage drone directly to the goggles' USB-C port and copy footage to the goggles' microSD card without a phone or PC. Supports New since last backup, Backup all, and Selective backup with file preview details, optional naming schemes (keeps original filenames by default), optional SHA-256 verification, and an optional post-copy delete prompt.",
   "authors": [
@@ -23,10 +23,10 @@
     "core.menu": "^1.1.0"
   },
   "capabilities": [
+    "mounts removable USB mass-storage block devices (/dev/block/sd* verified via sysfs USB path and not already mounted) as exfat/vfat/msdos under /tmp/tg_field_backup_usb (read-only by default; read-write only when confirm_delete is enabled)",
     "reads files from a connected USB mass-storage mount (excluding the goggles' own SD card and internal storage)",
-    "writes backed-up footage to /mnt/media_rw/sdcard0/DCIM/<dest_folder>",
-    "tracks backed-up file records in the mod's data folder",
-    "deletes copied source files only when confirm_delete is enabled and the user explicitly confirms"
+    "writes backed-up footage and backed_up.idx manifest to /mnt/media_rw/sdcard0/DCIM/<dest_folder>",
+    "deletes source files only when confirm_delete is enabled and the user explicitly confirms (skipped same-size files are only eligible when SHA-256 matches)"
   ],
   "images": [
     "screenshots/backup.jpeg",

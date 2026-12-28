@@ -105,6 +105,29 @@ static int has_partition_for(char parts[][32], int n_part, const char *disk) {
     return 0;
 }
 
+static int is_usb_block_dev(const char *name) {
+    char sys_link[64], resolved[PATH_MAX];
+    snprintf(sys_link, sizeof sys_link, "/sys/class/block/%.31s", name);
+    if (!realpath(sys_link, resolved)) return 0;
+    return strstr(resolved, "/usb") != NULL;
+}
+
+static int is_dev_mounted(const char *dev_path) {
+    FILE *fp = fopen("/proc/mounts", "r");
+    if (!fp) return 0;
+    char line[512];
+    size_t dl = strlen(dev_path);
+    int mounted = 0;
+    while (fgets(line, sizeof line, fp)) {
+        if (!strncmp(line, dev_path, dl) && (line[dl] == ' ' || line[dl] == '\t')) {
+            mounted = 1;
+            break;
+        }
+    }
+    fclose(fp);
+    return mounted;
+}
+
 int otg_source_list_blocks(otg_volume_t *vols, int max_vols) {
     if (!vols || max_vols <= 0) return 0;
     static const char *const block_dir = "/dev/block";
@@ -116,6 +139,7 @@ int otg_source_list_blocks(otg_volume_t *vols, int max_vols) {
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
         if (strlen(e->d_name) >= sizeof parts[0]) continue;
+        if (!is_usb_block_dev(e->d_name)) continue;
         if (is_sd_block_name(e->d_name, 1) && n_part < 32) {
             snprintf(parts[n_part++], sizeof parts[0], "%.31s", e->d_name);
         } else if (is_sd_block_name(e->d_name, 0) && n_disk < 16) {
@@ -126,15 +150,21 @@ int otg_source_list_blocks(otg_volume_t *vols, int max_vols) {
 
     int n = 0;
     for (int i = 0; i < n_part && n < max_vols; i++) {
+        char dev[64];
+        snprintf(dev, sizeof dev, "%s/%.31s", block_dir, parts[i]);
+        if (is_dev_mounted(dev)) continue;
         snprintf(vols[n].label, sizeof vols[n].label, "%.31s", parts[i]);
-        snprintf(vols[n].dev, sizeof vols[n].dev, "%s/%.31s", block_dir, parts[i]);
+        snprintf(vols[n].dev, sizeof vols[n].dev, "%s", dev);
         vols[n].size_bytes = read_block_size(parts[i]);
         n++;
     }
     for (int i = 0; i < n_disk && n < max_vols; i++) {
         if (has_partition_for(parts, n_part, disks[i])) continue;
+        char dev[64];
+        snprintf(dev, sizeof dev, "%s/%.31s", block_dir, disks[i]);
+        if (is_dev_mounted(dev)) continue;
         snprintf(vols[n].label, sizeof vols[n].label, "%.31s", disks[i]);
-        snprintf(vols[n].dev, sizeof vols[n].dev, "%s/%.31s", block_dir, disks[i]);
+        snprintf(vols[n].dev, sizeof vols[n].dev, "%s", dev);
         vols[n].size_bytes = read_block_size(disks[i]);
         n++;
     }
@@ -303,8 +333,8 @@ int otg_block_usb_label(const char *dev_path, char *out, size_t out_n) {
 #endif
 
 static void scan_dir(const char *base, const char *rel, int depth, int include_srt,
-                     otg_file_t *files, int *count, int max_files) {
-    if (depth > 3 || *count >= max_files) return;
+                     otg_file_t *files, int *count, int max_files, int *truncated) {
+    if (depth > 3) return;
     char full[768];
     if (!rel[0]) snprintf(full, sizeof full, "%s", base);
     else if (snprintf(full, sizeof full, "%s/%s", base, rel) >= (int)sizeof full) return;
@@ -312,7 +342,7 @@ static void scan_dir(const char *base, const char *rel, int depth, int include_s
     DIR *d = opendir(full);
     if (!d) return;
     struct dirent *e;
-    while ((e = readdir(d)) != NULL && *count < max_files) {
+    while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.') continue;
         char child_rel[320], child_abs[768];
         if (!rel[0]) {
@@ -325,8 +355,12 @@ static void scan_dir(const char *base, const char *rel, int depth, int include_s
         struct stat st;
         if (lstat(child_abs, &st) < 0) continue; /* skip symlinks or unreadable */
         if (S_ISDIR(st.st_mode)) {
-            scan_dir(base, child_rel, depth + 1, include_srt, files, count, max_files);
+            scan_dir(base, child_rel, depth + 1, include_srt, files, count, max_files, truncated);
         } else if (S_ISREG(st.st_mode) && is_media_ext(e->d_name, include_srt)) {
+            if (*count >= max_files) {
+                if (truncated) *truncated = 1;
+                break;
+            }
             otg_file_t *f = &files[(*count)++];
             memset(f, 0, sizeof *f);
             snprintf(f->rel_path, sizeof f->rel_path, "%s", child_rel);
@@ -339,7 +373,8 @@ static void scan_dir(const char *base, const char *rel, int depth, int include_s
     closedir(d);
 }
 
-int otg_source_scan(const char *source_dir, int include_srt, otg_file_t *files, int max_files) {
+int otg_source_scan(const char *source_dir, int include_srt, otg_file_t *files, int max_files,
+                    int *out_truncated) {
     char dcim[768];
     struct stat st;
     const char *base = source_dir;
@@ -347,8 +382,9 @@ int otg_source_scan(const char *source_dir, int include_srt, otg_file_t *files, 
         stat(dcim, &st) == 0 && S_ISDIR(st.st_mode)) {
         base = dcim;
     }
-    int count = 0;
-    scan_dir(base, "", 0, include_srt, files, &count, max_files);
+    int count = 0, truncated = 0;
+    scan_dir(base, "", 0, include_srt, files, &count, max_files, &truncated);
+    if (out_truncated) *out_truncated = truncated;
     if (count > 1) qsort(files, (size_t)count, sizeof *files, cmp_file);
     return count;
 }

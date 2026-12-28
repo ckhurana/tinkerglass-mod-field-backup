@@ -202,7 +202,16 @@ int otg_copy_batch(otg_file_t *files, int n, int *verified_flags,
             res->skipped++;
             done_bytes += files[i].size;
             files[i].backed_up = 1;
-            if (verified_flags) verified_flags[i] = 1;
+            int content_ok = 0;
+            if (verify_sha256) {
+                char src_hex[65], dst_hex[65];
+                if (otg_sha256_file(files[i].abs_path, src_hex) == 0 &&
+                    otg_sha256_file(dest_path, dst_hex) == 0 &&
+                    strcmp(src_hex, dst_hex) == 0) {
+                    content_ok = 1;
+                }
+            }
+            if (verified_flags) verified_flags[i] = content_ok;
             if (manifest) otg_manifest_mark(manifest, &files[i]);
             continue;
         }
