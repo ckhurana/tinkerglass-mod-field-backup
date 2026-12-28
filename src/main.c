@@ -113,11 +113,15 @@ static int run_cli(const char *src_dir, const char *dest_dir, const char *data_d
     ensure_dir(data_dir);
     (void)otg_manifest_load(&manifest, mpath);
 
-    int count = otg_source_scan(src_dir, cfg->include_srt, files, TG_FIELD_BACKUP_MAX_FILES);
+    int truncated = 0;
+    int count = otg_source_scan(src_dir, cfg->include_srt, files, TG_FIELD_BACKUP_MAX_FILES, &truncated);
     if (count < 0) {
         fprintf(stderr, "field_backup: cannot scan %s\n", src_dir);
         otg_manifest_free(&manifest); free(files); free(verified);
         return 1;
+    }
+    if (truncated) {
+        fprintf(stderr, "field_backup: warning: scan limit reached (%d files)\n", TG_FIELD_BACKUP_MAX_FILES);
     }
 
     int all = (mode && !strcmp(mode, "all"));
@@ -265,10 +269,15 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
     build_dest_dir(opt_sdcard, cfg->dest_folder, NULL, dest_dir, sizeof dest_dir);
     snprintf(dest_label, sizeof dest_label, "%s", cfg->dest_folder);
     snprintf(mpath, sizeof mpath, "%s/%s", dest_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
-    snprintf(mnt_dir, sizeof mnt_dir, "%.512s/usb_mnt", (run_dir && *run_dir) ? run_dir : data_dir);
+    /* Prefer mounting outside tgd's run/data dirs so a stale mount cannot affect cleanup. */
+    if (mkdir("/tmp/tg_field_backup_usb", 0755) == 0 || errno == EEXIST) {
+        snprintf(mnt_dir, sizeof mnt_dir, "/tmp/tg_field_backup_usb");
+    } else {
+        snprintf(mnt_dir, sizeof mnt_dir, "%.512s/usb_mnt", (run_dir && *run_dir) ? run_dir : data_dir);
+    }
     (void)otg_manifest_load(&manifest, mpath);
 
-    int have_src = 0, nfiles = 0, did_mount = 0, mounted_rw = 0, ejected = 0;
+    int have_src = 0, nfiles = 0, scan_truncated = 0, did_mount = 0, mounted_rw = 0, ejected = 0;
     int tab = 0, focus = 0, sel = 0;
     char note[128] = "";
     int note_failed = 0;
@@ -356,8 +365,13 @@ static int run_ui(const char *opt_src, const char *opt_sdcard, const char *data_
             else snprintf(dest_label, sizeof dest_label, "%s", cfg->dest_folder);
             snprintf(mpath, sizeof mpath, "%s/%s", dest_dir, TG_FIELD_BACKUP_MANIFEST_FILE);
             (void)otg_manifest_load(&manifest, mpath);
-            nfiles = have_src ? otg_source_scan(src_dir, cfg->include_srt, files, TG_FIELD_BACKUP_MAX_FILES) : 0;
+            scan_truncated = 0;
+            nfiles = have_src ? otg_source_scan(src_dir, cfg->include_srt, files, TG_FIELD_BACKUP_MAX_FILES, &scan_truncated) : 0;
             if (nfiles < 0) nfiles = 0;
+            if (scan_truncated && !note[0]) {
+                snprintf(note, sizeof note, "Showing first %d files", TG_FIELD_BACKUP_MAX_FILES);
+                note_failed = 1;
+            }
             for (int i = 0; i < nfiles; i++) {
                 files[i].backed_up = otg_manifest_has(&manifest, &files[i]);
                 files[i].selected = !files[i].backed_up;
